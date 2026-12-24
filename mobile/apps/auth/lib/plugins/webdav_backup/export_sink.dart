@@ -6,6 +6,8 @@ import 'package:ente_auth/plugins/webdav_backup/webdav_backup.dart';
 import 'package:ente_auth/plugins/webdav_backup/webdav_config.dart';
 import 'package:ente_auth/utils/dialog_util.dart';
 import 'package:ente_auth/utils/toast_util.dart';
+// ButtonAction lives in button_widget.dart, not in models/button_result.dart.
+import 'package:ente_ui/components/buttons/button_widget.dart';
 import 'package:ente_ui/components/buttons/models/button_result.dart';
 import 'package:material_ui/material_ui.dart';
 
