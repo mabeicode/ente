@@ -244,7 +244,26 @@ class WebDavClient {
       }
     }
 
-    entries.sort((WebDavEntry a, WebDavEntry b) => b.name.compareTo(a.name));
+    // Newest first. `getlastmodified` is the only field that means "when this
+    // backup was taken"; the name cannot, because the type segment
+    // (encrypted / plaintext / html) sits before the timestamp and the r4
+    // files use a different prefix, so sorting by name groups by type instead
+    // of by age. Name order is kept only as a tie-break (and for servers that
+    // omit last-modified) so refresh never reshuffles equal entries.
+    entries.sort((WebDavEntry a, WebDavEntry b) {
+      final int? left = a.modified?.millisecondsSinceEpoch;
+      final int? right = b.modified?.millisecondsSinceEpoch;
+      if (left != null && right != null) {
+        return right.compareTo(left);
+      }
+      if (left != null) {
+        return -1;
+      }
+      if (right != null) {
+        return 1;
+      }
+      return b.name.compareTo(a.name);
+    });
     return entries;
   }
 
