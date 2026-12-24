@@ -104,12 +104,11 @@ jobs:
           set -euo pipefail
           flutter build apk --release --flavor independent \
             --target-platform android-arm64 \
-            --split-per-abi \
             --dart-define=cronetHttpNoPlay=true \
             --build-name="${{ steps.meta.outputs.name }}" \
             --build-number="${{ steps.meta.outputs.code }}"
           ls -l build/app/outputs/flutter-apk/
-          mv build/app/outputs/flutter-apk/app-independent-arm64-v8a-release.apk \
+          mv build/app/outputs/flutter-apk/app-independent-release.apk \
              "MAuth-${{ steps.meta.outputs.name }}-arm64-v8a.apk"
 
       - name: Inspect APK
