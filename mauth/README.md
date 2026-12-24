@@ -20,15 +20,17 @@ python3 mauth/mauth_edits.py --diff     # 只看会改什么
 
 ## 规则覆盖了什么
 
+共 **36 条规则 / 11 个上游文件**（`import-*` 是插入 import 的独立规则，按字母序插，避免 `directives_ordering`）。
+
 | 组 | 规则 | 作用 |
 |---|---|---|
 | 启动 | `bootstrap-step` | 在 `Network.init` 之后插 `mauthBootstrap()`（自动进入离线模式 + 装出站守卫） |
-| 出站 | `sentry-off`、`update-off`、`icons-cache-off`、`icons-pref-off` | 关崩溃上报、关更新检查、关远程图标 |
+| 出站 | `sentry-off`、`update-off`、`icons-cache-off`、`icons-pref-off`、`general-icons-toggle` | 关崩溃上报、关更新检查、关远程图标（连设置里的开关一起藏） |
 | 路由 | `route-home` | 离线密钥就绪就直接进首页，登录引导页不可达（文件保留） |
 | 设置 | `settings-account-item`、`settings-signin-banner`、`search-account`、`search-signin` | 摘掉账号 / 退出 / 登录横幅 / 搜索里的登录项 |
 | 外链 | `settings-engagement`、`settings-more-from-ente`、`settings-developer`、`settings-support`、`search-merchandise`、`search-rateus`、`search-support` | 摘掉评价、推广、开发者端点、帮助、商店条目 |
-| 备份 | `html-csp`、`html-footer-images`、`html-footer-address` | 导出的 HTML 不再引用 `email-assets.ente.com` |
-| 分享 | `share-link-off` | 关闭“分享为链接”（会经 `auth.ente.com`） |
+| 备份 | `html-csp`、`html-footer-images`、`html-footer-address` | 导出的 HTML 不再引用 `email-assets.ente.com`（CSP 的 `img-src` 一起收） |
+| 分享 | `share-link-off` | 关掉整个分享弹窗（链接会经 `auth.ente.com` 把码交给官方站点） |
 | 入口 | `data-webdav-entry` | 设置 → 数据 增加 WebDAV 备份 |
 
 新增文件（不需要补丁，永远不冲突）：
@@ -55,6 +57,18 @@ mobile/apps/auth/lib/plugins/webdav_backup/
 
 真遇到“锚点没了但脚本没报”的情况（比如上游把整段逻辑重写），按 `--verify` 报的
 规则 id 到对应文件里手工找等价位置，改 `mauth_edits.py` 的锚点即可，不用碰 APK 代码。
+
+## 三处「不在规则集」的改动（sync 后要人工确认）
+
+让包能装、能启动的三处身份改动**没有**写成规则（它们不在 `lib/**.dart` 的范围内）：
+
+| 改动 | 文件 |
+|---|---|
+| `applicationId` → `cn.mabey.mauth`（并删 `independent` flavor 的 `.independent` 后缀） | `mobile/apps/auth/android/app/build.gradle` |
+| 两处 `android:label` → `MAuth` | `mobile/apps/auth/android/app/src/main/AndroidManifest.xml` |
+| 启动自检前把 `cn.mabey.*` 归一化回 `io.ente.auth`（6 行） | `mobile/packages/network/lib/network.dart` |
+
+上游改到这三处时，`mauth-sync.yml` 会报 `conflict outside MAuth-owned files` **并停下不推送**（有意如此：宁可停在同步前状态，也不要产出装上就崩的包）。按冲突文件手工重贴即可；想彻底自动化，把这三条也写成 `Replace` 规则。
 
 ## 出站清单（为什么要这些门禁）
 
