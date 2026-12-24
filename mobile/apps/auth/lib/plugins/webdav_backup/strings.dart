@@ -79,8 +79,8 @@ class MauthS {
   String get restoreAuthReason =>
       pick('恢复备份需要验证身份', 'Authenticate to restore a backup');
   String restoreConfirm(String name) => pick(
-        '从现在开始导入最近一次备份（$name）？',
-        'Import the latest backup ($name) now?',
+        '从 $name 恢复？现有验证码不会被删除。',
+        'Restore from $name? Your existing codes are kept.',
       );
   String restoreInstruction(String time) =>
       pick('导入文件：恢复到 $time', 'Import file: restore to $time');

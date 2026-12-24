@@ -322,7 +322,7 @@ class _WebDavFilesPageState extends State<WebDavFilesPage> {
       title: entry.name,
       body: _meta(s, entry),
       alwaysShowCloseButton: true,
-      buttons: <Widget>[
+      buttons: <ButtonWidget>[
         ButtonWidget(
           buttonType: ButtonType.primary,
           labelText: s.restore,
