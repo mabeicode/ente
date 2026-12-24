@@ -52,9 +52,90 @@ BackupKind sniffBackupKind(Uint8List bytes) {
 
 /// Downloads [entry] and feeds it through the app's own import machinery, so
 /// merging, duplicate skipping and the success sheet stay identical.
+///
+/// Order matters: download → sniff → (reject early if unusable) → face scan →
+/// instruction sheet → import. Sniffing needs the bytes, and there is nothing
+/// worse than a face scan followed by "this file is not supported", so every
+/// rejection happens before the user is asked for anything.
 Future<void> restoreBackup(BuildContext context, WebDavEntry entry) async {
   final MauthS s = MauthS.of(context);
   final String time = s.formatTime(entry.modified);
+
+  final progressDialog = createProgressDialog(context, s.downloading);
+  Uint8List bytes;
+  try {
+    await progressDialog.show();
+    bytes = await WebDavBackupService.instance.download(entry.name);
+    await progressDialog.hide();
+  } catch (e) {
+    await progressDialog.hide();
+    if (!context.mounted) {
+      return;
+    }
+    await showErrorDialog(
+      context,
+      s.downloadFailed,
+      s.describeError(e),
+      showContactSupport: false,
+    );
+    return;
+  }
+  if (!context.mounted) {
+    return;
+  }
+
+  // Dry run: nothing below writes anything, so an unusable file is rejected
+  // before the face scan and before the "recover to <time>" sheet.
+  final BackupKind kind = sniffBackupKind(bytes);
+  switch (kind) {
+    case BackupKind.encrypted:
+      try {
+        runRustImport(() => rust.validateEnteBackup(input: bytes));
+      } catch (_) {
+        if (!context.mounted) {
+          return;
+        }
+        await showErrorDialog(
+          context,
+          s.restoreFailed,
+          s.unsupportedFile,
+          showContactSupport: false,
+        );
+        return;
+      }
+      break;
+    case BackupKind.plainText:
+      // Parsed once more after confirmation; a backup file is a few KB.
+      final parsed = parsePlainTextImport(
+        utf8.decode(bytes, allowMalformed: true),
+      );
+      if (parsed.isEmpty) {
+        await showErrorDialog(
+          context,
+          s.restoreFailed,
+          s.unsupportedFile,
+          showContactSupport: false,
+        );
+        return;
+      }
+      break;
+    case BackupKind.html:
+      await showErrorDialog(
+        context,
+        s.restoreFailed,
+        s.htmlNotRestorable,
+        showContactSupport: false,
+      );
+      return;
+    case BackupKind.unknown:
+      await showErrorDialog(
+        context,
+        s.restoreFailed,
+        s.unsupportedFile,
+        showContactSupport: false,
+      );
+      return;
+  }
 
   final bool authenticated =
       await LocalAuthenticationService.instance.requestLocalAuthentication(
@@ -82,48 +163,8 @@ Future<void> restoreBackup(BuildContext context, WebDavEntry entry) async {
     return;
   }
 
-  final progressDialog = createProgressDialog(context, s.downloading);
-  Uint8List bytes;
-  try {
-    await progressDialog.show();
-    bytes = await WebDavBackupService.instance.download(entry.name);
-    await progressDialog.hide();
-  } catch (e) {
-    await progressDialog.hide();
-    if (!context.mounted) {
-      return;
-    }
-    await showErrorDialog(
-      context,
-      s.downloadFailed,
-      s.describeError(e),
-      showContactSupport: false,
-    );
-    return;
-  }
-  if (!context.mounted) {
-    return;
-  }
-
-  switch (sniffBackupKind(bytes)) {
+  switch (kind) {
     case BackupKind.encrypted:
-      try {
-        runRustImport(() => rust.validateEnteBackup(input: bytes));
-      } catch (_) {
-        if (!context.mounted) {
-          return;
-        }
-        await showErrorDialog(
-          context,
-          s.restoreFailed,
-          s.unsupportedFile,
-          showContactSupport: false,
-        );
-        return;
-      }
-      if (!context.mounted) {
-        return;
-      }
       // Upstream helper: asks for the password, retries on a wrong one and
       // shows the import-success sheet itself.
       await decryptExportData(context, bytes);
@@ -132,15 +173,6 @@ Future<void> restoreBackup(BuildContext context, WebDavEntry entry) async {
       final codes = parsePlainTextImport(
         utf8.decode(bytes, allowMalformed: true),
       );
-      if (codes.isEmpty) {
-        await showErrorDialog(
-          context,
-          s.restoreFailed,
-          s.unsupportedFile,
-          showContactSupport: false,
-        );
-        return;
-      }
       final int count = await saveImportedCodes(codes);
       if (!context.mounted) {
         return;
@@ -148,20 +180,8 @@ Future<void> restoreBackup(BuildContext context, WebDavEntry entry) async {
       await importSuccessDialog(context, count);
       break;
     case BackupKind.html:
-      await showErrorDialog(
-        context,
-        s.restoreFailed,
-        s.htmlNotRestorable,
-        showContactSupport: false,
-      );
-      break;
     case BackupKind.unknown:
-      await showErrorDialog(
-        context,
-        s.restoreFailed,
-        s.unsupportedFile,
-        showContactSupport: false,
-      );
+      // Already rejected by the dry run above.
       break;
   }
 }
