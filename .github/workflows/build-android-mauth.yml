@@ -1,0 +1,128 @@
+name: build-android-mauth
+
+# 仅手动触发；只出 arm64-v8a，产物走 Actions 下载，不发 Release。
+# 派生自上游 .github/workflows/auth-build.yml 的 build-android job。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-android-mauth
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: "3.50.3"
+  NDK_VERSION: "r27c"
+
+jobs:
+  android-arm64:
+    name: Android arm64-v8a (MAuth)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Setup Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          add-to-path: true
+          link-to-sdk: true
+
+      - name: Read version from pubspec
+        id: meta
+        working-directory: mobile/apps/auth
+        run: |
+          v=$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//')
+          echo "name=${v%%+*}" >> "$GITHUB_OUTPUT"
+          echo "code=${v##*+}" >> "$GITHUB_OUTPUT"
+          echo "detected $v"
+
+      - name: Flutter pub get
+        working-directory: mobile/apps/auth
+        run: flutter pub get --enforce-lockfile
+
+      - name: Generate flutter_rust_bridge bindings
+        working-directory: rust
+        run: cargo codegen frb auth
+
+      - name: Setup signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ENTE_KEYSTORE }}
+          MAUTH_KEY_ALIAS: ${{ secrets.ENTE_KEY_ALIAS }}
+          MAUTH_STORE_PASSWORD: ${{ secrets.ENTE_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing/mauth.p12"
+          chmod 600 "$RUNNER_TEMP/signing/mauth.p12"
+          echo "keystore bytes: $(wc -c < "$RUNNER_TEMP/signing/mauth.p12")"
+          keytool -list -keystore "$RUNNER_TEMP/signing/mauth.p12" -storepass "$MAUTH_STORE_PASSWORD" -alias "$MAUTH_KEY_ALIAS"
+
+      - name: Build APK (arm64, release)
+        working-directory: mobile/apps/auth
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          SIGNING_KEY_PATH: ${{ runner.temp }}/signing/mauth.p12
+          SIGNING_KEY_ALIAS: ${{ secrets.ENTE_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.ENTE_KEY_PASSWORD }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.ENTE_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          flutter build apk --release --flavor independent \
+            --target-platform android-arm64 \
+            --dart-define=cronetHttpNoPlay=true \
+            --build-name="${{ steps.meta.outputs.name }}" \
+            --build-number="${{ steps.meta.outputs.code }}"
+          mv build/app/outputs/flutter-apk/app-independent-release.apk \
+             "MAuth-${{ steps.meta.outputs.name }}-arm64-v8a.apk"
+
+      - name: Inspect APK
+        working-directory: mobile/apps/auth
+        run: |
+          set -euo pipefail
+          APK="MAuth-${{ steps.meta.outputs.name }}-arm64-v8a.apk"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package:|^application-label:|^native-code:" || true
+          unzip -l "$APK" | awk '{print $4}' | grep -E "^lib/" | cut -d/ -f1-2 | sort -u
+          "$BT/apksigner" verify --print-certs "$APK"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mauth-android-arm64
+          path: mobile/apps/auth/MAuth-*.apk
+          overwrite: true
+          if-no-files-found: error
