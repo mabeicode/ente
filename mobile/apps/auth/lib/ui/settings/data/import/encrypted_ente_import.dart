@@ -25,7 +25,7 @@ Future<void> showEncryptedImportInstruction(BuildContext context) async {
   );
 }
 
-Future<void> _decryptExportData(BuildContext context, Uint8List export) async {
+Future<void> decryptExportData(BuildContext context, Uint8List export) async {
   final l10n = context.strings;
   bool shouldRetry = false;
   int? importedCodeCount;
@@ -76,7 +76,7 @@ Future<void> _decryptExportData(BuildContext context, Uint8List export) async {
   );
   if (shouldRetry) {
     if (!context.mounted) return;
-    await _decryptExportData(context, export);
+    await decryptExportData(context, export);
     return;
   }
   if (importedCodeCount != null) {
@@ -96,7 +96,7 @@ Future<void> _pickEnteJsonFile(BuildContext context) async {
     final bytes = await readPickedImportFileAsBytes(result.files.single.path!);
     runRustImport(() => rust.validateEnteBackup(input: bytes));
     if (!context.mounted) return;
-    await _decryptExportData(context, bytes);
+    await decryptExportData(context, bytes);
   } catch (e) {
     if (!context.mounted) return;
     await showErrorDialog(

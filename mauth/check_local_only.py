@@ -28,6 +28,7 @@ MANIFEST = f"{AUTH}/android/app/src/main/AndroidManifest.xml"
 PLUGIN = f"{AUTH}/lib/plugins/mauth_plugin.dart"
 PLATFORM_UTIL = f"{AUTH}/lib/utils/platform_util.dart"
 WEBDAV_DIR = f"{AUTH}/lib/plugins/webdav_backup"
+RESTORE_SERVICE = f"{WEBDAV_DIR}/restore_service.dart"
 
 URL_RE = re.compile(r"https?://[^\s'\"\)<>,;]+")
 
@@ -100,6 +101,49 @@ MUST_HAVE: list[tuple[str, str, str, str]] = [
         MANIFEST,
         r'android\.permission\.INTERNET',
     ),
+    # --- r5: backup / restore / version ------------------------------------
+    (
+        "backup-reuses-export",
+        "backup button hands the export to a sink instead of re-exporting",
+        f"{AUTH}/lib/ui/settings/data/export_widget.dart",
+        r"MauthExportSink\.consume\(\)",
+    ),
+    (
+        "sink-before-share",
+        "the sink is consumed before the share sheet is reached",
+        f"{AUTH}/lib/ui/settings/data/export_widget.dart",
+        r"MauthExportSink\.consume\(\)[\s\S]*auth_share\.shareDialog",
+    ),
+    (
+        "restore-sniffs-content",
+        "restore decides the format from content, not the file name",
+        RESTORE_SERVICE,
+        r"BackupKind sniffBackupKind\(Uint8List bytes\)[\s\S]*otpauth://",
+    ),
+    (
+        "restore-needs-biometric",
+        "restoring a backup requires the device credential",
+        RESTORE_SERVICE,
+        r"requestLocalAuthentication",
+    ),
+    (
+        "restore-reuses-import",
+        "restore reuses the upstream decrypt flow and success sheet",
+        RESTORE_SERVICE,
+        r"decryptExportData[\s\S]*importSuccessDialog",
+    ),
+    (
+        "version-row-readonly",
+        "settings shows a version row, not the About page",
+        f"{AUTH}/lib/ui/settings_page.dart",
+        r"const MauthVersionItem\(\)",
+    ),
+    (
+        "version-item-no-network",
+        "the version row is a plain label: no tap, no chevron",
+        f"{AUTH}/lib/plugins/mauth_version_item.dart",
+        r"showChevron:\s*false",
+    ),
 ]
 
 # (id, description, file, pattern that must be absent)
@@ -121,6 +165,30 @@ MUST_NOT_HAVE: list[tuple[str, str, str, str]] = [
         "WebDAV client must not borrow the guarded dio",
         WEBDAV_DIR,
         r"Network\.instance",
+    ),
+    (
+        "webdav-no-share",
+        "the WebDAV flow must not fall back to the Android share sheet",
+        WEBDAV_DIR,
+        r"auth_share\.|FileSaverUtil|SharePlus",
+    ),
+    (
+        "restore-no-suffix",
+        "restore must not branch on the file suffix (Android rewrites it to .txt)",
+        RESTORE_SERVICE,
+        r"endsWith\(\s*'\.(json|txt|html)'",
+    ),
+    (
+        "no-about-page-entry",
+        "the About page is no longer reachable from settings",
+        f"{AUTH}/lib/ui/settings_page.dart",
+        r"AboutSettingsPage\(\)",
+    ),
+    (
+        "webdav-entry-has-no-subtitle",
+        "the WebDAV settings row carries no marketing subtitle",
+        f"{AUTH}/lib/ui/settings/data/data_settings_page.dart",
+        r"MauthS\.of\(context\)\.subtitle",
     ),
 ]
 

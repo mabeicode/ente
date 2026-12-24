@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io' show HttpDate;
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:native_dio_adapter/native_dio_adapter.dart';
@@ -14,9 +16,11 @@ class WebDavException implements Exception {
 }
 
 class WebDavEntry {
-  const WebDavEntry({required this.name});
+  const WebDavEntry({required this.name, this.size, this.modified});
 
   final String name;
+  final int? size;
+  final DateTime? modified;
 }
 
 /// Minimal WebDAV client: OPTIONS / PROPFIND / MKCOL / PUT / DELETE.
@@ -102,7 +106,7 @@ class WebDavClient {
 
   static const String _propfindBody = '<?xml version="1.0" encoding="utf-8"?>'
       '<d:propfind xmlns:d="DAV:"><d:prop>'
-      '<d:resourcetype/><d:getcontentlength/>'
+      '<d:resourcetype/><d:getcontentlength/><d:getlastmodified/>'
       '</d:prop></d:propfind>';
 
   Future<void> test() async {
@@ -205,31 +209,114 @@ class WebDavClient {
       throw WebDavException('PROPFIND failed', statusCode: code);
     }
     final String body = response.data?.toString() ?? '';
+    final String selfPath = Uri.parse(_dirUrl).path;
+    final List<WebDavEntry> entries = <WebDavEntry>[];
+
+    // One <d:response> per resource; parsing per block keeps size and
+    // last-modified attached to their own href instead of leaking across.
+    final RegExp blockPattern = RegExp(
+      r'<[A-Za-z0-9]*:?response[\s>][\s\S]*?</[A-Za-z0-9]*:?response>',
+      caseSensitive: false,
+    );
+    final List<RegExpMatch> blocks = blockPattern.allMatches(body).toList();
+    for (final RegExpMatch block in blocks) {
+      final String chunk = block.group(0) ?? '';
+      final WebDavEntry? entry = _entryFromBlock(chunk, selfPath);
+      if (entry != null) {
+        entries.add(entry);
+      }
+    }
+
+    // Some servers answer a Depth:1 PROPFIND with bare hrefs; fall back to the
+    // names-only scan rather than showing an empty page.
+    if (blocks.isEmpty) {
+      final RegExp hrefPattern = RegExp(
+        r'<[A-Za-z0-9]*:?href[^>]*>(.*?)</[A-Za-z0-9]*:?href>',
+        caseSensitive: false,
+        dotAll: true,
+      );
+      for (final RegExpMatch match in hrefPattern.allMatches(body)) {
+        final WebDavEntry? entry =
+            _entryFromHref(match.group(1) ?? '', selfPath);
+        if (entry != null) {
+          entries.add(entry);
+        }
+      }
+    }
+
+    entries.sort((WebDavEntry a, WebDavEntry b) => b.name.compareTo(a.name));
+    return entries;
+  }
+
+  WebDavEntry? _entryFromBlock(String chunk, String selfPath) {
+    final WebDavEntry? base = _entryFromHref(_tagText(chunk, 'href'), selfPath);
+    if (base == null) {
+      return null;
+    }
+    final String rawSize = _tagText(chunk, 'getcontentlength').trim();
+    final String rawModified = _tagText(chunk, 'getlastmodified').trim();
+    DateTime? modified;
+    if (rawModified.isNotEmpty) {
+      try {
+        modified = HttpDate.parse(rawModified);
+      } catch (_) {
+        modified = null;
+      }
+    }
+    return WebDavEntry(
+      name: base.name,
+      size: int.tryParse(rawSize),
+      modified: modified,
+    );
+  }
+
+  WebDavEntry? _entryFromHref(String raw, String selfPath) {
+    final String href = raw.replaceAll('&amp;', '&').trim();
+    if (href.isEmpty) {
+      return null;
+    }
+    final String path = Uri.parse(href).path;
+    if (path.isEmpty || path == selfPath || path.endsWith('/')) {
+      return null;
+    }
+    final String name = Uri.decodeComponent(path.split('/').last);
+    if (name.isEmpty) {
+      return null;
+    }
+    return WebDavEntry(name: name);
+  }
+
+  static String _tagText(String chunk, String tag) {
     final RegExp pattern = RegExp(
-      r'<[A-Za-z0-9]*:?href[^>]*>(.*?)</[A-Za-z0-9]*:?href>',
+      '<[A-Za-z0-9]*:?$tag[^>]*>(.*?)</[A-Za-z0-9]*:?$tag>',
       caseSensitive: false,
       dotAll: true,
     );
-    final String selfPath = Uri.parse(_dirUrl).path;
-    final List<WebDavEntry> entries = <WebDavEntry>[];
-    for (final RegExpMatch match in pattern.allMatches(body)) {
-      final String raw = match.group(1) ?? '';
-      final String href = raw.replaceAll('&amp;', '&').trim();
-      if (href.isEmpty) {
-        continue;
-      }
-      final String path = Uri.parse(href).path;
-      if (path.isEmpty || path == selfPath || path.endsWith('/')) {
-        continue;
-      }
-      final String name = Uri.decodeComponent(path.split('/').last);
-      if (name.isEmpty) {
-        continue;
-      }
-      entries.add(WebDavEntry(name: name));
+    return pattern.firstMatch(chunk)?.group(1) ?? '';
+  }
+
+  Future<Uint8List> download(String name) async {
+    final Response<dynamic> response = await _run(
+      () => _dio.getUri(
+        Uri.parse(fileUrl(name)),
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: _authHeaders,
+        ),
+      ),
+    );
+    final int code = response.statusCode ?? 0;
+    if (code != 200) {
+      throw WebDavException('GET failed', statusCode: code);
     }
-    entries.sort((WebDavEntry a, WebDavEntry b) => b.name.compareTo(a.name));
-    return entries;
+    final dynamic data = response.data;
+    if (data is Uint8List) {
+      return data;
+    }
+    if (data is List<int>) {
+      return Uint8List.fromList(data);
+    }
+    throw const WebDavException('empty response body');
   }
 
   Future<void> delete(String name) async {

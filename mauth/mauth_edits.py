@@ -156,6 +156,23 @@ RULES = [
         "      SettingsItem(\n        title: l10n.support,",
         "      if (!kMauthLocalOnly)\n        SettingsItem(\n          title: l10n.support,",
     ),
+    # r5: About is replaced by a read-only version row (update check is gone).
+    Import(
+        "import-mauth-version",
+        f"{AUTH}/lib/ui/settings_page.dart",
+        "import 'package:ente_auth/plugins/mauth_version_item.dart';",
+    ),
+    Replace(
+        "settings-about-version",
+        f"{AUTH}/lib/ui/settings_page.dart",
+        "      SettingsItem(\n"
+        "        title: l10n.about,\n"
+        "        icon: HugeIcons.strokeRoundedInformationCircle,\n"
+        "        semanticsIdentifier: 'auth_settings_about',\n"
+        "        onTap: () => pushAuthSettingsPage(context, const AboutSettingsPage()),\n"
+        "      ),",
+        "      const MauthVersionItem(),",
+    ),
     # --------------------------------------------------------- settings search
     Import(
         "import-mauth-search",
@@ -217,14 +234,45 @@ RULES = [
         "        const SizedBox(height: Spacing.sm),\n"
         "        SettingsItem(\n"
         "          title: MauthS.of(context).title,\n"
-        "          subtitle: MauthS.of(context).subtitle,\n"
-        "          subtitleMaxLines: 2,\n"
         "          icon: HugeIcons.strokeRoundedCloudUpload,\n"
         "          onTap: () =>\n"
         "              pushAuthSettingsPage(context, const WebDavBackupPage()),\n"
         "        ),\n"
         "      ],\n    );\n  }\n\n"
         "  Future<void> _openImportCodes(BuildContext context) async {",
+    ),
+    # ------------------------------------------------------- webdav backup flow
+    # r5: the backup button reuses the upstream export flow and only takes over
+    # after the biometric prompt, so nothing is duplicated.
+    Import(
+        "import-mauth-export-sink",
+        f"{AUTH}/lib/ui/settings/data/export_widget.dart",
+        "import 'package:ente_auth/plugins/webdav_backup/export_sink.dart';",
+    ),
+    Replace(
+        "export-sink-hook",
+        f"{AUTH}/lib/ui/settings/data/export_widget.dart",
+        "  if (!hasAuthenticated) {\n    return;\n  }\n"
+        "  if (!context.mounted) return;\n"
+        "  Future.delayed(const Duration(milliseconds: 1200), () async {",
+        "  if (!hasAuthenticated) {\n    return;\n  }\n"
+        "  if (!context.mounted) return;\n"
+        "  final MauthExportSink? mauthSink = MauthExportSink.consume();\n"
+        "  if (mauthSink != null) {\n"
+        "    await mauthSink.deliver(\n"
+        "      context,\n      exportFileName,\n      extension,\n      fileContent,\n"
+        "    );\n"
+        "    return;\n"
+        "  }\n"
+        "  Future.delayed(const Duration(milliseconds: 1200), () async {",
+    ),
+    # Restore reuses the upstream decrypt flow (password retry + success sheet),
+    # which is private upstream.
+    Regex(
+        "decrypt-public",
+        f"{AUTH}/lib/ui/settings/data/import/encrypted_ente_import.dart",
+        r"_decryptExportData",
+        "decryptExportData",
     ),
     # ------------------------------------------------------------ update check
     Import(

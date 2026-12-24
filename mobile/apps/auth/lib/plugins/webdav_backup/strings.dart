@@ -1,3 +1,5 @@
+import 'package:ente_auth/plugins/webdav_backup/webdav_client.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Tiny bilingual string table.
@@ -32,32 +34,20 @@ class MauthS {
   String get directoryHint => pick('/mauth', '/mauth');
   String get notSet => pick('未设置', 'Not set');
   String get testConnection => pick('测试连接', 'Test connection');
-  String get backupSection => pick('立即备份', 'Back up now');
-  String get encrypted => pick('已加密（JSON）', 'Encrypted (JSON)');
-  String get plainText => pick('纯文本', 'Plain text');
-  String get plainHtml => pick('纯 HTML', 'Plain HTML');
-  String get encryptedNote => pick(
-        '与 App 自带导出的加密格式相同，可用「导入」恢复',
-        'Same format as the built-in encrypted export, restorable with Import',
-      );
+  String get backup => pick('备份', 'Back up');
   String get save => pick('保存', 'Save');
   String get ok => pick('确定', 'OK');
   String get cancel => pick('取消', 'Cancel');
   String get delete => pick('删除', 'Delete');
+  String get restore => pick('恢复', 'Restore');
   String get connected => pick('连接成功', 'Connected');
   String get connectionFailed => pick('连接失败', 'Connection failed');
   String get backupFailed => pick('备份失败', 'Backup failed');
   String backupDone(String name) => pick('已上传 $name', 'Uploaded $name');
   String get lastBackup => pick('上次备份', 'Last backup');
-  String get manageFiles => pick('清理旧备份', 'Manage backups');
+  String get backupFiles => pick('备份文件', 'Backup files');
   String get noFiles => pick('服务器上还没有备份文件', 'No backups on the server yet');
   String get loading => pick('加载中…', 'Loading…');
-  String get encryptTitle => pick('设置加密口令', 'Set an encryption password');
-  String get encryptBody => pick(
-        '加密备份需要口令，至少 4 位；会同时保存为本地备份密码。',
-        'Encrypted backups need a password of at least 4 characters. '
-            'It is also saved as the app backup password.',
-      );
   String get passwordTooShort => pick('口令至少 4 位', 'At least 4 characters');
   String get notConfigured => pick(
         '请先填写服务器地址、用户名和密码',
@@ -74,8 +64,56 @@ class MauthS {
         'Link sharing is disabled in this build; use the QR code or copy',
       );
   String deleteConfirm(String name) =>
-      pick('从服务器删除 $name？', 'Delete $name from the server?');
+      pick('从服务器删除 $name？此操作不可撤销。', 'Delete $name from the server?');
   String get deleted => pick('已删除', 'Deleted');
+
+  // --- upload -------------------------------------------------------------
+  String get uploadTitle => pick('上传到 WebDAV', 'Upload to WebDAV');
+  String uploadBody(String name, String size) => pick(
+        '把 $name（$size）上传到 WebDAV 服务器？',
+        'Upload $name ($size) to your WebDAV server?',
+      );
+
+  // --- restore ------------------------------------------------------------
+  String get restoreTitle => pick('恢复备份', 'Restore backup');
+  String get restoreAuthReason =>
+      pick('恢复备份需要验证身份', 'Authenticate to restore a backup');
+  String restoreConfirm(String name) => pick(
+        '从现在开始导入最近一次备份（$name）？',
+        'Import the latest backup ($name) now?',
+      );
+  String restoreInstruction(String time) =>
+      pick('导入文件：恢复到 $time', 'Import file: restore to $time');
+  String get restoreRulesTitle => pick('恢复规则', 'How restore works');
+  String get restoreRuleMerge => pick(
+        '与现有验证码合并，不会删除任何已有条目',
+        'Merged with your existing codes, nothing is deleted',
+      );
+  String get restoreRuleDuplicate => pick(
+        '完全相同的条目会跳过，不会重复',
+        'Identical entries are skipped, never duplicated',
+      );
+  String get restoreRuleSameName => pick(
+        '同名但内容不同的条目会新增一条，原有条目保持不变',
+        'A same-name entry with different content is added as a new item',
+      );
+  String get downloading => pick('正在下载…', 'Downloading…');
+  String get restoreFailed => pick('恢复失败', 'Restore failed');
+  String get htmlNotRestorable => pick(
+        '这是 HTML 导出文件，只能看不能恢复。请选择加密 JSON 或纯文本备份。',
+        'That is an HTML export, which can only be viewed. Pick an encrypted '
+            'JSON or a plain-text backup instead.',
+      );
+  String get unsupportedFile => pick(
+        '无法识别的备份文件，暂不支持恢复',
+        'Unrecognised backup file, cannot be restored',
+      );
+  String get downloadFailed => pick('下载失败', 'Download failed');
+
+  // --- file list ----------------------------------------------------------
+  String loadMore(int remaining) =>
+      pick('再显示 $remaining 个', 'Show $remaining more');
+  String get timeUnknown => pick('时间未知', 'Time unknown');
 
   String httpError(int status) {
     switch (status) {
@@ -94,5 +132,34 @@ class MauthS {
       default:
         return pick('服务器返回 $status', 'Server returned $status');
     }
+  }
+
+  /// HTTP status first, raw message only when the server never answered.
+  String describeError(Object error) {
+    if (error is WebDavException) {
+      final int? statusCode = error.statusCode;
+      if (statusCode != null) {
+        return httpError(statusCode);
+      }
+      return error.message;
+    }
+    return error.toString();
+  }
+
+  String fileSize(int bytes) {
+    if (bytes < 1024) {
+      return '$bytes B';
+    }
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  String formatTime(DateTime? time) {
+    if (time == null) {
+      return timeUnknown;
+    }
+    return DateFormat('yyyy-MM-dd HH:mm:ss').format(time.toLocal());
   }
 }

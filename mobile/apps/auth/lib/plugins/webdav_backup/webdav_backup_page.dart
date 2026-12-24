@@ -1,16 +1,19 @@
-import 'package:ente_auth/core/configuration.dart';
-import 'package:ente_auth/plugins/webdav_backup/backup_payload.dart';
+import 'package:ente_auth/plugins/webdav_backup/export_sink.dart';
+import 'package:ente_auth/plugins/webdav_backup/restore_service.dart';
 import 'package:ente_auth/plugins/webdav_backup/strings.dart';
 import 'package:ente_auth/plugins/webdav_backup/webdav_backup.dart';
 import 'package:ente_auth/plugins/webdav_backup/webdav_client.dart';
 import 'package:ente_auth/plugins/webdav_backup/webdav_config.dart';
+import 'package:ente_auth/ui/components/dialog_widget.dart';
 import 'package:ente_auth/ui/settings/components/auth_settings_navigation.dart';
 import 'package:ente_auth/ui/settings/components/auth_settings_page_scaffold.dart';
+import 'package:ente_auth/ui/settings/data/export_widget.dart';
 import 'package:ente_auth/utils/dialog_util.dart';
 import 'package:ente_auth/utils/toast_util.dart';
 import 'package:ente_components/ente_components.dart';
 import 'package:ente_ui/components/buttons/button_widget.dart';
 import 'package:ente_ui/components/buttons/models/button_result.dart';
+import 'package:ente_ui/components/buttons/models/button_type.dart';
 import 'package:material_ui/material_ui.dart';
 
 class WebDavBackupPage extends StatefulWidget {
@@ -93,7 +96,12 @@ class _WebDavBackupPageState extends State<WebDavBackupPage> {
       if (!mounted) {
         return;
       }
-      await showErrorDialog(context, s.connectionFailed, _describe(e));
+      await showErrorDialog(
+        context,
+        s.connectionFailed,
+        s.describeError(e),
+        showContactSupport: false,
+      );
     } finally {
       if (mounted) {
         setState(() => _testing = false);
@@ -101,91 +109,31 @@ class _WebDavBackupPageState extends State<WebDavBackupPage> {
     }
   }
 
-  Future<void> _backup(BackupFormat format) async {
+  /// Reuses the whole upstream export flow (format sheet, password, then the
+  /// biometric prompt) and only takes over after the face check: the queued
+  /// sink receives the exact bytes upstream would have shared.
+  Future<void> _beginBackup() async {
     final MauthS s = MauthS.of(context);
     if (!_config.isConfigured) {
       showToast(context, s.notConfigured);
       return;
     }
-    String? password;
-    if (format == BackupFormat.encrypted) {
-      password = await _passwordForBackup();
-      if (password == null) {
-        return;
-      }
-    }
-    if (!mounted) {
+    if (_backingUp) {
       return;
     }
     setState(() => _backingUp = true);
+    MauthExportSink.queue(const WebDavExportSink());
     try {
-      final BackupPayload payload = await buildBackupPayload(
-        format: format,
-        context: context,
-        password: password,
-      );
-      final String name = await WebDavBackupService.instance.upload(payload);
-      if (!mounted) {
-        return;
-      }
-      showToast(context, s.backupDone(name));
-      await _reload();
-    } catch (e) {
-      if (!mounted) {
-        return;
-      }
-      final String message =
-          e is EmptyCodesException ? s.emptyCodes : _describe(e);
-      await showErrorDialog(context, s.backupFailed, message);
+      await handleExportClick(context);
     } finally {
+      // A cancelled format sheet or a failed face check must not leave the
+      // request queued for the next, unrelated export.
+      MauthExportSink.clear();
       if (mounted) {
         setState(() => _backingUp = false);
       }
+      await _reload();
     }
-  }
-
-  Future<String?> _passwordForBackup() async {
-    final MauthS s = MauthS.of(context);
-    final String? existing = await Configuration.instance.getBackupPassword();
-    if (existing != null && existing.isNotEmpty) {
-      return existing;
-    }
-    if (!mounted) {
-      return null;
-    }
-    String? result;
-    await showTextInputDialog(
-      context,
-      title: s.encryptTitle,
-      body: s.encryptBody,
-      submitButtonLabel: s.ok,
-      hintText: s.password,
-      isPasswordInput: true,
-      alwaysShowSuccessState: false,
-      onSubmit: (String value) async {
-        if (value.length < 4) {
-          if (mounted) {
-            showToast(context, s.passwordTooShort);
-          }
-          return;
-        }
-        result = value;
-        await Configuration.instance.setBackupPassword(value);
-      },
-    );
-    return result;
-  }
-
-  String _describe(Object error) {
-    final MauthS s = MauthS.of(context);
-    if (error is WebDavException) {
-      final int? statusCode = error.statusCode;
-      if (statusCode != null) {
-        return s.httpError(statusCode);
-      }
-      return error.message;
-    }
-    return error.toString();
   }
 
   @override
@@ -265,39 +213,38 @@ class _WebDavBackupPageState extends State<WebDavBackupPage> {
         ],
       ),
       const SizedBox(height: Spacing.xl),
-      MenuGroupComponent(
-        showDividers: true,
-        dividerPadding: const EdgeInsets.only(left: Spacing.lg),
-        items: <Widget>[
-          SettingsItem(
-            title: s.encrypted,
-            subtitle: _lastBackup.isEmpty ? s.encryptedNote : _lastBackup,
-            subtitleMaxLines: 2,
-            showChevron: false,
-            showOnlyLoadingState: true,
-            onTap: _backingUp ? null : () => _backup(BackupFormat.encrypted),
-          ),
-          SettingsItem(
-            title: s.plainText,
-            showChevron: false,
-            showOnlyLoadingState: true,
-            onTap: _backingUp ? null : () => _backup(BackupFormat.plainText),
-          ),
-          SettingsItem(
-            title: s.plainHtml,
-            showChevron: false,
-            showOnlyLoadingState: true,
-            onTap: _backingUp ? null : () => _backup(BackupFormat.html),
-          ),
-        ],
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+        child: ButtonComponent(
+          label: s.backup,
+          isDisabled: _backingUp,
+          shouldShowSuccessState: false,
+          onTap: _beginBackup,
+        ),
       ),
-      const SizedBox(height: Spacing.sm),
+      if (_lastBackup.isNotEmpty) ...<Widget>[
+        const SizedBox(height: Spacing.sm),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+          child: Text(
+            '${s.lastBackup} · $_lastBackup',
+            style: TextStyles.mini.copyWith(
+              color: context.componentColors.textLight,
+            ),
+          ),
+        ),
+      ],
+      const SizedBox(height: Spacing.xl),
       MenuGroupComponent(
         items: <Widget>[
           SettingsItem(
-            title: s.manageFiles,
-            onTap: () =>
-                pushAuthSettingsPage(context, const WebDavFilesPage()),
+            title: s.backupFiles,
+            subtitle: _lastBackup.isEmpty ? null : _lastBackup,
+            subtitleMaxLines: 2,
+            onTap: () => pushAuthSettingsPage(
+              context,
+              const WebDavFilesPage(),
+            ),
           ),
         ],
       ),
@@ -323,12 +270,96 @@ class WebDavFilesPage extends StatefulWidget {
 }
 
 class _WebDavFilesPageState extends State<WebDavFilesPage> {
-  late Future<List<WebDavEntry>> _future;
+  static const int pageSize = 20;
+
+  List<WebDavEntry> _entries = const <WebDavEntry>[];
+  Object? _error;
+  bool _loading = true;
+  int _visible = pageSize;
 
   @override
   void initState() {
     super.initState();
-    _future = WebDavBackupService.instance.list();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final List<WebDavEntry> entries =
+          await WebDavBackupService.instance.list();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _entries = entries;
+        _visible = pageSize;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
+    }
+  }
+
+  String _meta(MauthS s, WebDavEntry entry) {
+    final String size = entry.size == null ? '—' : s.fileSize(entry.size!);
+    return '$size · ${s.formatTime(entry.modified)}';
+  }
+
+  Future<void> _openActions(WebDavEntry entry) async {
+    final MauthS s = MauthS.of(context);
+    final ButtonResult? result = await showDialogWidget(
+      context: context,
+      title: entry.name,
+      body: _meta(s, entry),
+      alwaysShowCloseButton: true,
+      buttons: <Widget>[
+        ButtonWidget(
+          buttonType: ButtonType.primary,
+          labelText: s.restore,
+          isInAlert: true,
+          buttonSize: ButtonSize.large,
+          buttonAction: ButtonAction.first,
+        ),
+        ButtonWidget(
+          buttonType: ButtonType.critical,
+          labelText: s.delete,
+          isInAlert: true,
+          buttonSize: ButtonSize.large,
+          buttonAction: ButtonAction.second,
+        ),
+      ],
+    );
+    if (!mounted || result?.action == null) {
+      return;
+    }
+    if (result!.action == ButtonAction.first) {
+      final ButtonResult? confirm = await showChoiceDialog(
+        context,
+        title: s.restoreTitle,
+        body: s.restoreConfirm(entry.name),
+        firstButtonLabel: s.ok,
+        secondButtonLabel: s.cancel,
+      );
+      if (confirm?.action != ButtonAction.first || !mounted) {
+        return;
+      }
+      await restoreBackup(context, entry);
+      await _load();
+      return;
+    }
+    if (result.action == ButtonAction.second) {
+      await _confirmDelete(entry);
+    }
   }
 
   Future<void> _confirmDelete(WebDavEntry entry) async {
@@ -341,7 +372,7 @@ class _WebDavFilesPageState extends State<WebDavFilesPage> {
       secondButtonLabel: s.cancel,
       isCritical: true,
     );
-    if (result?.action != ButtonAction.first) {
+    if (result?.action != ButtonAction.first || !mounted) {
       return;
     }
     try {
@@ -350,14 +381,17 @@ class _WebDavFilesPageState extends State<WebDavFilesPage> {
         return;
       }
       showToast(context, s.deleted);
-      setState(() {
-        _future = WebDavBackupService.instance.list();
-      });
+      await _load();
     } catch (e) {
       if (!mounted) {
         return;
       }
-      await showErrorDialog(context, s.backupFailed, e.toString());
+      await showErrorDialog(
+        context,
+        s.backupFailed,
+        s.describeError(e),
+        showContactSupport: false,
+      );
     }
   }
 
@@ -365,49 +399,68 @@ class _WebDavFilesPageState extends State<WebDavFilesPage> {
   Widget build(BuildContext context) {
     final MauthS s = MauthS.of(context);
     return AuthSettingsPageScaffold(
-      title: s.manageFiles,
-      children: <Widget>[
-        FutureBuilder<List<WebDavEntry>>(
-          future: _future,
-          builder: (
-            BuildContext context,
-            AsyncSnapshot<List<WebDavEntry>> snapshot,
-          ) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Padding(
-                padding: EdgeInsets.all(Spacing.xxl),
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-            if (snapshot.hasError) {
-              return Padding(
-                padding: const EdgeInsets.all(Spacing.md),
-                child: Text(snapshot.error.toString()),
-              );
-            }
-            final List<WebDavEntry> entries =
-                snapshot.data ?? const <WebDavEntry>[];
-            if (entries.isEmpty) {
-              return Padding(
-                padding: const EdgeInsets.all(Spacing.md),
-                child: Text(s.noFiles),
-              );
-            }
-            return MenuGroupComponent(
-              showDividers: true,
-              dividerPadding: const EdgeInsets.only(left: Spacing.lg),
-              items: <Widget>[
-                for (final WebDavEntry entry in entries)
-                  SettingsItem(
-                    title: entry.name,
-                    showChevron: false,
-                    onTap: () => _confirmDelete(entry),
-                  ),
-              ],
-            );
-          },
+      title: s.backupFiles,
+      children: <Widget>[..._body(context, s)],
+    );
+  }
+
+  List<Widget> _body(BuildContext context, MauthS s) {
+    if (_loading) {
+      return const <Widget>[
+        Padding(
+          padding: EdgeInsets.all(Spacing.xxl),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      ];
+    }
+    if (_error != null) {
+      return <Widget>[
+        Padding(
+          padding: const EdgeInsets.all(Spacing.md),
+          child: Text(s.describeError(_error!)),
+        ),
+        MenuGroupComponent(
+          items: <Widget>[
+            SettingsItem(title: s.testConnection, onTap: _load),
+          ],
+        ),
+      ];
+    }
+    if (_entries.isEmpty) {
+      return <Widget>[
+        Padding(
+          padding: const EdgeInsets.all(Spacing.md),
+          child: Text(s.noFiles),
+        ),
+      ];
+    }
+    final int remaining = _entries.length - _visible;
+    return <Widget>[
+      MenuGroupComponent(
+        showDividers: true,
+        dividerPadding: const EdgeInsets.only(left: Spacing.lg),
+        items: <Widget>[
+          for (final WebDavEntry entry in _entries.take(_visible))
+            SettingsItem(
+              title: entry.name,
+              subtitle: _meta(s, entry),
+              showChevron: false,
+              onTap: () => _openActions(entry),
+            ),
+        ],
+      ),
+      if (remaining > 0) ...<Widget>[
+        const SizedBox(height: Spacing.sm),
+        MenuGroupComponent(
+          items: <Widget>[
+            SettingsItem(
+              title: s.loadMore(remaining),
+              showChevron: false,
+              onTap: () => setState(() => _visible += pageSize),
+            ),
+          ],
         ),
       ],
-    );
+    ];
   }
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:ente_auth/core/configuration.dart';
 import 'package:ente_auth/models/export/ente.dart';
+import 'package:ente_auth/plugins/webdav_backup/export_sink.dart';
 import 'package:ente_auth/store/code_store.dart';
 import 'package:ente_auth/ui/components/dialog_widget.dart';
 import 'package:ente_auth/ui/settings/data/html_export.dart';
@@ -164,6 +165,16 @@ Future<void> _exportCodes(
     return;
   }
   if (!context.mounted) return;
+  final MauthExportSink? mauthSink = MauthExportSink.consume();
+  if (mauthSink != null) {
+    await mauthSink.deliver(
+      context,
+      exportFileName,
+      extension,
+      fileContent,
+    );
+    return;
+  }
   Future.delayed(const Duration(milliseconds: 1200), () async {
     if (!context.mounted) return;
     await auth_share.shareDialog(

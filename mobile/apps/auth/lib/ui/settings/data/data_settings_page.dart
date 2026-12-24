@@ -56,8 +56,6 @@ class DataSettingsPage extends StatelessWidget {
         const SizedBox(height: Spacing.sm),
         SettingsItem(
           title: MauthS.of(context).title,
-          subtitle: MauthS.of(context).subtitle,
-          subtitleMaxLines: 2,
           icon: HugeIcons.strokeRoundedCloudUpload,
           onTap: () =>
               pushAuthSettingsPage(context, const WebDavBackupPage()),

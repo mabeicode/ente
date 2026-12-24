@@ -22,7 +22,7 @@ helper 里，构建都会当场失败，不会产出一个“功能静默消失�
 
 ## 规则覆盖了什么
 
-共 **43 条规则 / 15 个上游文件**（`import-*` 是插入 import 的独立规则，按字母序插，避免 `directives_ordering`）。
+共 **48 条规则 / 17 个上游文件**（`import-*` 是插入 import 的独立规则，按字母序插，避免 `directives_ordering`）。
 
 | 组 | 规则 | 作用 |
 |---|---|---|
@@ -31,9 +31,11 @@ helper 里，构建都会当场失败，不会产出一个“功能静默消失�
 | 路由 | `route-home` | 离线密钥就绪就直接进首页，登录引导页不可达（文件保留） |
 | 设置 | `settings-account-item`、`settings-signin-banner`、`search-account`、`search-signin` | 摘掉账号 / 退出 / 登录横幅 / 搜索里的登录项 |
 | 外链 | `settings-engagement`、`settings-more-from-ente`、`settings-developer`、`settings-support`、`search-merchandise`、`search-rateus`、`search-support` | 摘掉评价、推广、开发者端点、帮助、商店条目 |
+| 版本 | `settings-about-version` | 「关于」整块换成只读版本行 `MauthVersionItem`（无点击、无箭头、不检查更新） |
 | 备份 | `html-csp`、`html-footer-images`、`html-footer-address` | 导出的 HTML 不再引用 `email-assets.ente.com`（CSP 的 `img-src` 一起收） |
 | 分享 | `share-link-off` | 关掉整个分享弹窗（链接会经 `auth.ente.com` 把码交给官方站点） |
-| 入口 | `data-webdav-entry` | 设置 → 数据 增加 WebDAV 备份 |
+| 入口 | `data-webdav-entry` | 设置 → 数据 增加 WebDAV 备份（不带副标题） |
+| 备份流程 | `export-sink-hook`、`decrypt-public` | 扫脸之后先问 queue 里有没有 sink：有就交给 WebDAV，没有才走分享；恢复要用的解密函数由 private 改 public 复用 |
 | 安装身份 | `gradle-app-id`、`gradle-flavor-suffix`、`gradle-abi-filters`、`manifest-label` | 包名 `cn.mabey.mauth`、去掉 `.independent` 后缀、去掉手写 `abiFilters`（否则 `--split-per-abi` 不生效）、两处显示名 |
 | API 身份 | `network-normalize` | 启动自检前把 `cn.mabey.*` 归一化回 `io.ente.auth`（r2 崩溃修复，必须留在这条断言之前） |
 | 外链总闸 | `platform-util-import`、`platform-util-noop` | `PlatformUtil.openUrlInBrowser` 在本地版直接 return，一处掐死所有残留链接 |
@@ -41,13 +43,16 @@ helper 里，构建都会当场失败，不会产出一个“功能静默消失�
 新增文件（不需要补丁，永远不冲突）：
 
 ```
-mobile/apps/auth/lib/plugins/mauth_plugin.dart          # 开关 + 离线引导 + 出站守卫
+mobile/apps/auth/lib/plugins/mauth_plugin.dart            # 开关 + 离线引导 + 出站守卫
+mobile/apps/auth/lib/plugins/mauth_version_item.dart      # 只读版本行（FutureBuilder<PackageInfo>）
 mobile/apps/auth/lib/plugins/webdav_backup/
-    strings.dart        # 中英文案（不碰 ARB）
-    webdav_config.dart  # 配置存储（密码进 Keystore）
-    webdav_client.dart  # OPTIONS/PROPFIND/MKCOL/PUT/DELETE
-    backup_payload.dart # 复用官方三格式导出
-    webdav_backup.dart  # 服务层
+    strings.dart          # 中英文案（不碰 ARB）
+    webdav_config.dart    # 配置存储（密码进 Keystore）
+    webdav_client.dart    # OPTIONS/PROPFIND/MKCOL/PUT/GET/DELETE
+    backup_payload.dart    # 上传载体 + MIME 映射（不再自建 payload）
+    export_sink.dart       # 导出接管点：扫脸之后把内容交给 WebDAV
+    restore_service.dart   # 内容嗅探 → 复用上游导入流程
+    webdav_backup.dart     # 服务层
     webdav_backup_page.dart
 ```
 
@@ -56,7 +61,7 @@ mobile/apps/auth/lib/plugins/webdav_backup/
 `.github/workflows/mauth-sync.yml`（手动触发）：
 
 1. fetch `ente/ente`，merge 进 `main`；
-2. 冲突只允许出现在 `MAUTH_OWNED` 列的那 15 个文件上 —— 直接取上游版本；
+2. 冲突只允许出现在 `MAUTH_OWNED` 列的那 17 个文件上 —— 直接取上游版本；
 3. `mauth_edits.py --apply` 把 MAuth 改动贴回去，`--verify` 必须全绿；
 4. 有变化才提交推送；`--verify` 挂了就停在那里，仓库保持同步前状态。
 

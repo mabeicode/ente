@@ -37,6 +37,8 @@ jobs:
         mobile/apps/auth/lib/ui/settings_page.dart
         mobile/apps/auth/lib/ui/settings/search/settings_search_registry.dart
         mobile/apps/auth/lib/ui/settings/data/data_settings_page.dart
+        mobile/apps/auth/lib/ui/settings/data/export_widget.dart
+        mobile/apps/auth/lib/ui/settings/data/import/encrypted_ente_import.dart
         mobile/apps/auth/lib/ui/settings/data/html_export.dart
         mobile/apps/auth/lib/ui/settings/general_settings_page.dart
         mobile/apps/auth/lib/services/update_service.dart

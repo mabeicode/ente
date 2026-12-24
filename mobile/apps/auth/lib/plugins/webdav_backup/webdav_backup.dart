@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:ente_auth/plugins/webdav_backup/backup_payload.dart';
 import 'package:ente_auth/plugins/webdav_backup/webdav_client.dart';
 import 'package:ente_auth/plugins/webdav_backup/webdav_config.dart';
@@ -44,6 +46,11 @@ class WebDavBackupService {
   Future<List<WebDavEntry>> list() async {
     final WebDavClient client = await _client();
     return client.list();
+  }
+
+  Future<Uint8List> download(String name) async {
+    final WebDavClient client = await _client();
+    return client.download(name);
   }
 
   Future<void> delete(String name) async {

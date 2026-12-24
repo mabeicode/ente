@@ -5,6 +5,7 @@ import 'package:ente_accounts/services/user_service.dart';
 import 'package:ente_auth/core/configuration.dart';
 import 'package:ente_auth/onboarding/view/onboarding_page.dart';
 import 'package:ente_auth/plugins/mauth_plugin.dart';
+import 'package:ente_auth/plugins/mauth_version_item.dart';
 import 'package:ente_auth/services/review_service.dart';
 import 'package:ente_auth/store/code_store.dart';
 import 'package:ente_auth/ui/settings/about_settings_page.dart';
@@ -147,12 +148,7 @@ class SettingsPage extends StatelessWidget {
         onTap: () => pushAuthSettingsPage(context, const SupportSettingsPage()),
       ),
       const SizedBox(height: Spacing.sm),
-      SettingsItem(
-        title: l10n.about,
-        icon: HugeIcons.strokeRoundedInformationCircle,
-        semanticsIdentifier: 'auth_settings_about',
-        onTap: () => pushAuthSettingsPage(context, const AboutSettingsPage()),
-      ),
+      const MauthVersionItem(),
     ]);
 
     if (userDetails != null && !kMauthLocalOnly) {
