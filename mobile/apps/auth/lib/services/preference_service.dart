@@ -1,9 +1,9 @@
 import 'package:ente_auth/events/icons_changed_event.dart';
+import 'package:ente_auth/plugins/mauth_plugin.dart';
 import 'package:ente_auth/services/autofill_service.dart';
 import 'package:ente_auth/services/remote_icon_service.dart';
 import 'package:ente_auth/services/watch/service.dart';
 import 'package:ente_auth/utils/debug_build_flags.dart';
-import 'package:ente_auth/plugins/mauth_plugin.dart';
 import 'package:ente_events/event_bus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

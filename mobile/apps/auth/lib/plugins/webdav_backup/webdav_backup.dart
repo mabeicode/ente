@@ -1,17 +1,16 @@
 import 'package:ente_auth/plugins/webdav_backup/backup_payload.dart';
 import 'package:ente_auth/plugins/webdav_backup/webdav_client.dart';
 import 'package:ente_auth/plugins/webdav_backup/webdav_config.dart';
-import 'package:material_ui/material_ui.dart';
 
 class WebDavBackupService {
   WebDavBackupService._();
 
   static final WebDavBackupService instance = WebDavBackupService._();
 
-  Future<WebDavConfig> _loadConfig() => WebDavStore.instance.load();
+  Future<WebDavConfig> loadConfig() => WebDavStore.instance.load();
 
-  Future<WebDavClient> _client({WebDavConfig? config}) async {
-    final WebDavConfig resolved = config ?? await _loadConfig();
+  Future<WebDavClient> _client() async {
+    final WebDavConfig resolved = await loadConfig();
     if (!resolved.isConfigured) {
       throw const WebDavException('not configured');
     }
@@ -29,17 +28,8 @@ class WebDavBackupService {
     await client.ensureDirectory();
   }
 
-  Future<String> backup({
-    required BackupFormat format,
-    BuildContext? context,
-    String? password,
-  }) async {
+  Future<String> upload(BackupPayload payload) async {
     final WebDavClient client = await _client();
-    final BackupPayload payload = await buildBackupPayload(
-      format: format,
-      context: context,
-      password: password,
-    );
     await client.ensureDirectory();
     final int bytes = await client.put(
       payload.fileName,

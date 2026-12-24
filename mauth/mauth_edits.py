@@ -332,6 +332,9 @@ def write(path: str, content: str) -> None:
         handle.write(content)
 
 
+IMPORT_RE = re.compile(r"^import '([^']+)';$")
+
+
 def import_anchor_index(lines: list[str]) -> int:
     """Insert after the last ente_auth import so the block stays sorted."""
     best = -1
@@ -347,6 +350,31 @@ def import_anchor_index(lines: list[str]) -> int:
     return best
 
 
+def insert_import(lines: list[str], line: str) -> bool:
+    """Insert a package import in alphabetical order (directives_ordering)."""
+    match = IMPORT_RE.match(line)
+    if match is None:
+        return False
+    new_path = match.group(1)
+    package_imports: list[tuple[int, str]] = []
+    for index, candidate in enumerate(lines):
+        other = IMPORT_RE.match(candidate)
+        if other and other.group(1).startswith("package:"):
+            package_imports.append((index, other.group(1)))
+    if not package_imports:
+        index = import_anchor_index(lines)
+        if index == -1:
+            return False
+        lines.insert(index + 1, line)
+        return True
+    for index, path in package_imports:
+        if path > new_path:
+            lines.insert(index, line)
+            return True
+    lines.insert(package_imports[-1][0] + 1, line)
+    return True
+
+
 def apply_rule(root: str, rule, dry_run: bool) -> tuple[bool, str]:
     """Returns (changed, status) where status is 'applied' | 'skipped' | 'drift'."""
     path = os.path.join(root, rule.path)
@@ -358,10 +386,8 @@ def apply_rule(root: str, rule, dry_run: bool) -> tuple[bool, str]:
         if rule.line in content:
             return False, "skipped"
         lines = content.split("\n")
-        index = import_anchor_index(lines)
-        if index == -1:
+        if not insert_import(lines, rule.line):
             return False, "drift:no import block"
-        lines.insert(index + 1, rule.line)
         if not dry_run:
             write(path, "\n".join(lines))
         return True, "applied"

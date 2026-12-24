@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:ente_auth/core/configuration.dart';
+import 'package:ente_auth/plugins/mauth_plugin.dart';
 import 'package:ente_auth/services/autofill_service.dart';
 import 'package:ente_auth/services/flagservice.dart';
 import 'package:ente_auth/services/review_service.dart';
@@ -15,7 +16,6 @@ import 'package:ente_auth/ui/settings/general_settings_page.dart';
 import 'package:ente_auth/ui/settings/security_settings_page.dart';
 import 'package:ente_auth/ui/settings/support_settings_page.dart';
 import 'package:ente_auth/ui/settings/theme_settings_page.dart';
-import 'package:ente_auth/plugins/mauth_plugin.dart';
 import 'package:ente_components/hugeicons.dart';
 import 'package:ente_pure_utils/ente_pure_utils.dart';
 import 'package:ente_strings/ente_strings.dart';

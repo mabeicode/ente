@@ -9,6 +9,7 @@ import 'package:ente_auth/ui/settings/components/auth_settings_page_scaffold.dar
 import 'package:ente_auth/utils/dialog_util.dart';
 import 'package:ente_auth/utils/toast_util.dart';
 import 'package:ente_components/ente_components.dart';
+import 'package:ente_ui/components/buttons/button_widget.dart';
 import 'package:ente_ui/components/buttons/models/button_result.dart';
 import 'package:ente_ui/components/buttons/models/button_type.dart';
 import 'package:material_ui/material_ui.dart';
@@ -119,11 +120,12 @@ class _WebDavBackupPageState extends State<WebDavBackupPage> {
     }
     setState(() => _backingUp = true);
     try {
-      final String name = await WebDavBackupService.instance.backup(
+      final BackupPayload payload = await buildBackupPayload(
         format: format,
         context: context,
         password: password,
       );
+      final String name = await WebDavBackupService.instance.upload(payload);
       if (!mounted) {
         return;
       }
