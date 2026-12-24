@@ -2,6 +2,7 @@ name: build-android-mauth
 
 # 仅手动触发；只出 arm64-v8a，产物走 Actions 下载，不发 Release。
 # 派生自上游 .github/workflows/auth-build.yml 的 build-android job。
+# 本文件是上仓副本的本地存档，仓库内路径：.github/workflows/build-android-mauth.yml
 on:
   workflow_dispatch:
 
@@ -103,10 +104,12 @@ jobs:
           set -euo pipefail
           flutter build apk --release --flavor independent \
             --target-platform android-arm64 \
+            --split-per-abi \
             --dart-define=cronetHttpNoPlay=true \
             --build-name="${{ steps.meta.outputs.name }}" \
             --build-number="${{ steps.meta.outputs.code }}"
-          mv build/app/outputs/flutter-apk/app-independent-release.apk \
+          ls -l build/app/outputs/flutter-apk/
+          mv build/app/outputs/flutter-apk/app-independent-arm64-v8a-release.apk \
              "MAuth-${{ steps.meta.outputs.name }}-arm64-v8a.apk"
 
       - name: Inspect APK
@@ -116,8 +119,11 @@ jobs:
           APK="MAuth-${{ steps.meta.outputs.name }}-arm64-v8a.apk"
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/aapt2" dump badging "$APK" | grep -E "^package:|^application-label:|^native-code:" || true
-          unzip -l "$APK" | awk '{print $4}' | grep -E "^lib/" | cut -d/ -f1-2 | sort -u
+          ABIS=$(unzip -l "$APK" | awk '{print $4}' | grep -E "^lib/" | cut -d/ -f2 | sort -u | tr '\n' ' ')
+          echo "ABIs in APK: [$ABIS]"
+          if [ "$(echo $ABIS)" != "arm64-v8a" ]; then echo "FAIL: ABI 不纯净 -> $ABIS"; exit 1; fi
           "$BT/apksigner" verify --print-certs "$APK"
+          sha256sum "$APK"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
