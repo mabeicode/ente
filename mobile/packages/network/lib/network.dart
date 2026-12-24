@@ -33,6 +33,12 @@ class Network {
       }
     }
 
+    // MAuth fork: the install identity is cn.mabey.*, but the API client
+    // identity has to stay io.ente.* (production guard below + server-side
+    // package checks). Normalise here instead of widening the guard.
+    if (Platform.isAndroid && packageName.startsWith('cn.mabey.')) {
+      packageName = configuration.appIdentity.clientPackageName;
+    }
     if (configuration.isEnteProduction()) {
       if (!packageName.startsWith('io.ente.')) {
         throw Exception(
