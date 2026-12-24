@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:ente_auth/plugins/mauth_plugin.dart';
 import 'package:ente_pure_utils/ente_pure_utils.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/foundation.dart';
@@ -29,6 +30,10 @@ class PlatformUtil {
       : desktopTextSelectionControls;
 
   static Future<void> openUrlInBrowser(String url) async {
+    // MAuth: local-only builds never leave the app.
+    if (kMauthLocalOnly) {
+      return;
+    }
     await launchUrlString(
       url,
       mode: PlatformDetector.isDesktop()

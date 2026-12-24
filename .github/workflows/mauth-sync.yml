@@ -43,6 +43,10 @@ jobs:
         mobile/apps/auth/lib/services/remote_icon_service.dart
         mobile/apps/auth/lib/services/preference_service.dart
         mobile/apps/auth/lib/ui/share/code_share.dart
+        mobile/apps/auth/android/app/build.gradle
+        mobile/apps/auth/android/app/src/main/AndroidManifest.xml
+        mobile/apps/auth/lib/utils/platform_util.dart
+        mobile/packages/network/lib/network.dart
 
     steps:
       - name: Checkout

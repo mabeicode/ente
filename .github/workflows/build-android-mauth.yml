@@ -51,6 +51,12 @@ jobs:
       - name: Verify MAuth patches
         run: python3 mauth/mauth_edits.py --verify
 
+      # Patches present != patches effective: this one asserts the behaviour
+      # (link choke point, guard wiring, request gates) and lists every URL
+      # literal still sitting in the tree.
+      - name: Check local-only invariants
+        run: python3 mauth/check_local_only.py
+
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:

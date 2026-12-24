@@ -55,6 +55,18 @@ class Import:
     note: str = ""
 
 
+@dataclass
+class Drop:
+    """Assert a snippet is *gone*. Unlike `Replace(new="")`, `--verify` can tell
+    "already deleted" apart from "upstream brought it back"."""
+
+    rule_id: str
+    path: str
+    pattern: str
+    note: str = ""
+    flags: int = field(default=re.DOTALL)
+
+
 RULES = [
     # ---------------------------------------------------------------- bootstrap
     Import(
@@ -316,6 +328,78 @@ RULES = [
         r"Ente Technologies, Inc\.\s*\n\s*<br /> [^\n]*",
         "MAuth",
     ),
+    # -------------------------------------------------- install identity (native)
+    # These three used to be hand edits outside the rule set: an upstream touch
+    # made `mauth-sync.yml` abort with "conflict outside MAuth-owned files".
+    Replace(
+        "gradle-app-id",
+        f"{AUTH}/android/app/build.gradle",
+        '        applicationId "io.ente.auth"\n',
+        '        applicationId "cn.mabey.mauth"\n',
+    ),
+    Drop(
+        "gradle-flavor-suffix",
+        f"{AUTH}/android/app/build.gradle",
+        r'\n[ \t]*applicationIdSuffix "\.independent"',
+        note="otherwise the independent flavor becomes cn.mabey.mauth.independent",
+    ),
+    Drop(
+        "gradle-abi-filters",
+        f"{AUTH}/android/app/build.gradle",
+        r"\n[ \t]*ndk \{[^}]*abiFilters[^}]*\}",
+        note="hand-written abiFilters overrides --split-per-abi (r1 regression)",
+    ),
+    Replace(
+        "manifest-label",
+        f"{AUTH}/android/app/src/main/AndroidManifest.xml",
+        'android:label="Ente Auth"',
+        'android:label="MAuth"',
+        count=2,
+        note="two occurrences: activity label + application label",
+    ),
+    # ------------------------------------------------ API client identity (dart)
+    Replace(
+        "network-normalize",
+        "mobile/packages/network/lib/network.dart",
+        "    if (Platform.isWindows || Platform.isLinux) {\n"
+        "      if (packageName == 'ente_auth' || packageName == 'Ente Auth') {\n"
+        "        packageName = 'io.ente.auth';\n"
+        "      }\n"
+        "    }\n"
+        "\n",
+        "    if (Platform.isWindows || Platform.isLinux) {\n"
+        "      if (packageName == 'ente_auth' || packageName == 'Ente Auth') {\n"
+        "        packageName = 'io.ente.auth';\n"
+        "      }\n"
+        "    }\n"
+        "\n"
+        "    // MAuth fork: the install identity is cn.mabey.*, but the API client\n"
+        "    // identity has to stay io.ente.* (production guard below + server-side\n"
+        "    // package checks). Normalise here instead of widening the guard.\n"
+        "    if (Platform.isAndroid && packageName.startsWith('cn.mabey.')) {\n"
+        "      packageName = configuration.appIdentity.clientPackageName;\n"
+        "    }\n",
+        note="r2 crash fix: keep this before the io.ente.* production assertion",
+    ),
+    # ------------------------------------------------------- external links off
+    Import(
+        "platform-util-import",
+        f"{AUTH}/lib/utils/platform_util.dart",
+        "import 'package:ente_auth/plugins/mauth_plugin.dart';",
+    ),
+    Replace(
+        "platform-util-noop",
+        f"{AUTH}/lib/utils/platform_util.dart",
+        "  static Future<void> openUrlInBrowser(String url) async {\n"
+        "    await launchUrlString(\n",
+        "  static Future<void> openUrlInBrowser(String url) async {\n"
+        "    // MAuth: local-only builds never leave the app.\n"
+        "    if (kMauthLocalOnly) {\n"
+        "      return;\n"
+        "    }\n"
+        "    await launchUrlString(\n",
+        note="one choke point kills every remaining FAQ / review / GitHub / store link",
+    ),
 ]
 
 
@@ -404,6 +488,14 @@ def apply_rule(root: str, rule, dry_run: bool) -> tuple[bool, str]:
             write(path, new_content)
         return True, "applied"
 
+    if isinstance(rule, Drop):
+        new_content, changes = re.subn(rule.pattern, "", content, flags=rule.flags)
+        if changes == 0:
+            return False, "skipped"
+        if not dry_run:
+            write(path, new_content)
+        return True, "applied"
+
     assert isinstance(rule, Replace)
     if rule.new in content:
         return False, "skipped"
@@ -446,7 +538,11 @@ def main() -> int:
         if did_change:
             changed += 1
         if args.verify and did_change:
-            status = "drift:missing (run --apply)"
+            status = (
+                "drift:still present (run --apply)"
+                if isinstance(rule, Drop)
+                else "drift:missing (run --apply)"
+            )
         if status.startswith("drift"):
             drift.append(f"{rule.rule_id}: {status} ({rule.path})")
         if args.apply or args.verify:
