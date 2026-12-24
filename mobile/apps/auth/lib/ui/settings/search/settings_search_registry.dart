@@ -15,6 +15,7 @@ import 'package:ente_auth/ui/settings/general_settings_page.dart';
 import 'package:ente_auth/ui/settings/security_settings_page.dart';
 import 'package:ente_auth/ui/settings/support_settings_page.dart';
 import 'package:ente_auth/ui/settings/theme_settings_page.dart';
+import 'package:ente_auth/plugins/mauth_plugin.dart';
 import 'package:ente_components/hugeicons.dart';
 import 'package:ente_pure_utils/ente_pure_utils.dart';
 import 'package:ente_strings/ente_strings.dart';
@@ -32,7 +33,7 @@ class SettingsSearchRegistry {
     final l10n = context.strings;
     final hasLoggedIn = Configuration.instance.hasConfiguredAccount();
     return [
-      if (hasLoggedIn)
+      if (hasLoggedIn && !kMauthLocalOnly)
         for (final title in [
           l10n.account,
           l10n.changeEmail,
@@ -46,7 +47,7 @@ class SettingsSearchRegistry {
             icon: HugeIcons.strokeRoundedUser,
             routeBuilder: (_) => const AccountSettingsPage(),
           )
-      else
+      else if (!kMauthLocalOnly)
         SettingsSearchItem(
           title: l10n.signInToBackup,
           sectionPath: l10n.settings,
@@ -143,7 +144,8 @@ class SettingsSearchRegistry {
           icon: HugeIcons.strokeRoundedSettings01,
           routeBuilder: (_) => const GeneralSettingsPage(),
         ),
-      SettingsSearchItem(
+      if (!kMauthLocalOnly)
+        SettingsSearchItem(
         title: l10n.merchandise,
         sectionPath: l10n.settings,
         icon: HugeIcons.strokeRoundedTShirt,
@@ -152,7 +154,8 @@ class SettingsSearchRegistry {
           mode: LaunchMode.externalApplication,
         ),
       ),
-      SettingsSearchItem(
+      if (!kMauthLocalOnly)
+        SettingsSearchItem(
         title: l10n.rateUs,
         sectionPath: l10n.settings,
         icon: HugeIcons.strokeRoundedStar,
@@ -161,7 +164,8 @@ class SettingsSearchRegistry {
           mode: LaunchMode.externalApplication,
         ),
       ),
-      for (final title in [
+      if (!kMauthLocalOnly)
+        for (final title in [
         l10n.support,
         l10n.faq,
         l10n.suggestFeatures,

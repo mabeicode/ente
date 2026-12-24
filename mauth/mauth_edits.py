@@ -1,0 +1,453 @@
+#!/usr/bin/env python3
+"""MAuth patch kit.
+
+Re-applies every MAuth change on top of a fresh upstream checkout, without
+git and without a fragile unified diff.
+
+    python3 mauth/mauth_edits.py --verify   # report every rule, exit 1 on drift
+    python3 mauth/mauth_edits.py --apply    # apply what is missing (idempotent)
+    python3 mauth/mauth_edits.py --diff     # show what --apply would change
+
+Anchors are short code fragments that are unlikely to move when upstream
+reformats a file. If an anchor disappears, `--verify` names the rule and the
+build fails before a broken APK is produced.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import os
+import re
+import sys
+from dataclasses import dataclass, field
+
+AUTH = "mobile/apps/auth"
+
+# ---------------------------------------------------------------- rule shapes
+
+
+@dataclass
+class Replace:
+    rule_id: str
+    path: str
+    old: str
+    new: str
+    count: int = 1
+    note: str = ""
+
+
+@dataclass
+class Regex:
+    rule_id: str
+    path: str
+    pattern: str
+    replacement: str
+    note: str = ""
+    flags: int = field(default=re.DOTALL)
+
+
+@dataclass
+class Import:
+    rule_id: str
+    path: str
+    line: str
+    note: str = ""
+
+
+RULES = [
+    # ---------------------------------------------------------------- bootstrap
+    Import(
+        "import-mauth",
+        f"{AUTH}/lib/main.dart",
+        "import 'package:ente_auth/plugins/mauth_plugin.dart';",
+    ),
+    Replace(
+        "bootstrap-step",
+        f"{AUTH}/lib/main.dart",
+        "  () => Network.instance.init(Configuration.instance),\n",
+        "  () => Network.instance.init(Configuration.instance),\n"
+        "  () => mauthBootstrap(),\n",
+        note="after Network.init so the egress guard has dio instances",
+    ),
+    Replace(
+        "sentry-off",
+        f"{AUTH}/lib/main.dart",
+        "      sentryDsn: sentryDSN,",
+        "      sentryDsn: kMauthLocalOnly ? null : sentryDSN,",
+    ),
+    # ------------------------------------------------------------------- router
+    Import(
+        "import-mauth-app",
+        f"{AUTH}/lib/app/view/app.dart",
+        "import 'package:ente_auth/plugins/mauth_plugin.dart';",
+    ),
+    Replace(
+        "route-home",
+        f"{AUTH}/lib/app/view/app.dart",
+        "        if (config.hasConfiguredAccount()) {\n"
+        "          return const HomePage();\n"
+        "        }\n",
+        "        if (config.hasConfiguredAccount()) {\n"
+        "          return const HomePage();\n"
+        "        }\n"
+        "        // MAuth: local-only builds always start in offline mode.\n"
+        "        if (kMauthLocalOnly &&\n"
+        "            config.hasOptedForOfflineMode() &&\n"
+        "            config.getOfflineSecretKey() != null) {\n"
+        "          return const HomePage();\n"
+        "        }\n",
+    ),
+    # ----------------------------------------------------------- settings page
+    Import(
+        "import-mauth-settings",
+        f"{AUTH}/lib/ui/settings_page.dart",
+        "import 'package:ente_auth/plugins/mauth_plugin.dart';",
+    ),
+    Replace(
+        "settings-account-item",
+        f"{AUTH}/lib/ui/settings_page.dart",
+        "    if (userDetails != null) {",
+        "    if (userDetails != null && !kMauthLocalOnly) {",
+        count=2,
+    ),
+    Replace(
+        "settings-signin-banner",
+        f"{AUTH}/lib/ui/settings_page.dart",
+        "    } else {\n      contents.add(\n        BannerComponent(",
+        "    } else if (!kMauthLocalOnly) {\n      contents.add(\n"
+        "        BannerComponent(",
+    ),
+    Replace(
+        "settings-engagement",
+        f"{AUTH}/lib/ui/settings_page.dart",
+        "      AppEngagementSection(reviewUrl: ReviewService.url),",
+        "      if (!kMauthLocalOnly)\n"
+        "        AppEngagementSection(reviewUrl: ReviewService.url),",
+    ),
+    Replace(
+        "settings-more-from-ente",
+        f"{AUTH}/lib/ui/settings_page.dart",
+        "      const MoreFromEnteFooter(currentApp: ComponentApp.auth),",
+        "      if (!kMauthLocalOnly)\n"
+        "        const MoreFromEnteFooter(currentApp: ComponentApp.auth),",
+    ),
+    Replace(
+        "settings-developer",
+        f"{AUTH}/lib/ui/settings_page.dart",
+        "      const DeveloperSettingsWidget(),",
+        "      if (!kMauthLocalOnly) const DeveloperSettingsWidget(),",
+    ),
+    Replace(
+        "settings-support",
+        f"{AUTH}/lib/ui/settings_page.dart",
+        "      SettingsItem(\n        title: l10n.support,",
+        "      if (!kMauthLocalOnly)\n        SettingsItem(\n          title: l10n.support,",
+    ),
+    # --------------------------------------------------------- settings search
+    Import(
+        "import-mauth-search",
+        f"{AUTH}/lib/ui/settings/search/settings_search_registry.dart",
+        "import 'package:ente_auth/plugins/mauth_plugin.dart';",
+    ),
+    Replace(
+        "search-account",
+        f"{AUTH}/lib/ui/settings/search/settings_search_registry.dart",
+        "      if (hasLoggedIn)\n        for (final title in [\n          l10n.account,",
+        "      if (hasLoggedIn && !kMauthLocalOnly)\n"
+        "        for (final title in [\n          l10n.account,",
+    ),
+    Replace(
+        "search-signin",
+        f"{AUTH}/lib/ui/settings/search/settings_search_registry.dart",
+        "      else\n        SettingsSearchItem(\n          title: l10n.signInToBackup,",
+        "      else if (!kMauthLocalOnly)\n        SettingsSearchItem(\n"
+        "          title: l10n.signInToBackup,",
+    ),
+    Replace(
+        "search-merchandise",
+        f"{AUTH}/lib/ui/settings/search/settings_search_registry.dart",
+        "      SettingsSearchItem(\n        title: l10n.merchandise,",
+        "      if (!kMauthLocalOnly)\n        SettingsSearchItem(\n"
+        "        title: l10n.merchandise,",
+    ),
+    Replace(
+        "search-rateus",
+        f"{AUTH}/lib/ui/settings/search/settings_search_registry.dart",
+        "      SettingsSearchItem(\n        title: l10n.rateUs,",
+        "      if (!kMauthLocalOnly)\n        SettingsSearchItem(\n"
+        "        title: l10n.rateUs,",
+    ),
+    Replace(
+        "search-support",
+        f"{AUTH}/lib/ui/settings/search/settings_search_registry.dart",
+        "      for (final title in [\n        l10n.support,",
+        "      if (!kMauthLocalOnly)\n        for (final title in [\n"
+        "        l10n.support,",
+    ),
+    # ------------------------------------------------------------ data settings
+    Import(
+        "import-mauth-data",
+        f"{AUTH}/lib/ui/settings/data/data_settings_page.dart",
+        "import 'package:ente_auth/plugins/webdav_backup/strings.dart';",
+    ),
+    Import(
+        "import-mauth-data-page",
+        f"{AUTH}/lib/ui/settings/data/data_settings_page.dart",
+        "import 'package:ente_auth/plugins/webdav_backup/webdav_backup_page.dart';",
+    ),
+    Replace(
+        "data-webdav-entry",
+        f"{AUTH}/lib/ui/settings/data/data_settings_page.dart",
+        "        ],\n      ],\n    );\n  }\n\n"
+        "  Future<void> _openImportCodes(BuildContext context) async {",
+        "        ],\n"
+        "        const SizedBox(height: Spacing.sm),\n"
+        "        SettingsItem(\n"
+        "          title: MauthS.of(context).title,\n"
+        "          subtitle: MauthS.of(context).subtitle,\n"
+        "          subtitleMaxLines: 2,\n"
+        "          icon: HugeIcons.strokeRoundedCloudUpload,\n"
+        "          onTap: () =>\n"
+        "              pushAuthSettingsPage(context, const WebDavBackupPage()),\n"
+        "        ),\n"
+        "      ],\n    );\n  }\n\n"
+        "  Future<void> _openImportCodes(BuildContext context) async {",
+    ),
+    # ------------------------------------------------------------ update check
+    Import(
+        "import-mauth-update",
+        f"{AUTH}/lib/services/update_service.dart",
+        "import 'package:ente_auth/plugins/mauth_plugin.dart';",
+    ),
+    Replace(
+        "update-off",
+        f"{AUTH}/lib/services/update_service.dart",
+        "  Future<bool> shouldUpdate() async {\n    _latestVersion = null;",
+        "  Future<bool> shouldUpdate() async {\n"
+        "    if (kMauthLocalOnly) {\n      return false;\n    }\n"
+        "    _latestVersion = null;",
+    ),
+    # -------------------------------------------------------------- remote icons
+    Import(
+        "import-mauth-icons",
+        f"{AUTH}/lib/services/remote_icon_service.dart",
+        "import 'package:ente_auth/plugins/mauth_plugin.dart';",
+    ),
+    Replace(
+        "icons-cache-off",
+        f"{AUTH}/lib/services/remote_icon_service.dart",
+        "  Future<void> open() async {\n    if (_cache != null) return;",
+        "  Future<void> open() async {\n    if (_cache != null) return;\n"
+        "    if (kMauthLocalOnly) return;",
+    ),
+    Import(
+        "import-mauth-prefs",
+        f"{AUTH}/lib/services/preference_service.dart",
+        "import 'package:ente_auth/plugins/mauth_plugin.dart';",
+    ),
+    Replace(
+        "icons-pref-off",
+        f"{AUTH}/lib/services/preference_service.dart",
+        "  bool shouldFetchRemoteIcons() {\n"
+        "    return _prefs.getBool(kShouldFetchRemoteIconsKey) ?? false;",
+        "  bool shouldFetchRemoteIcons() {\n"
+        "    if (kMauthLocalOnly) {\n      return false;\n    }\n"
+        "    return _prefs.getBool(kShouldFetchRemoteIconsKey) ?? false;",
+    ),
+    # -------------------------------------------------------- general settings
+    Import(
+        "import-mauth-general",
+        f"{AUTH}/lib/ui/settings/general_settings_page.dart",
+        "import 'package:ente_auth/plugins/mauth_plugin.dart';",
+    ),
+    Replace(
+        "general-icons-toggle",
+        f"{AUTH}/lib/ui/settings/general_settings_page.dart",
+        "            _toggleItem(\n"
+        "              title: pendingTranslation('Use website icons'),",
+        "            if (!kMauthLocalOnly)\n"
+        "              _toggleItem(\n"
+        "                title: pendingTranslation('Use website icons'),",
+    ),
+    # --------------------------------------------------------------- share link
+    Import(
+        "import-mauth-share",
+        f"{AUTH}/lib/ui/share/code_share.dart",
+        "import 'package:ente_auth/plugins/mauth_plugin.dart';",
+    ),
+    Import(
+        "import-mauth-share-strings",
+        f"{AUTH}/lib/ui/share/code_share.dart",
+        "import 'package:ente_auth/plugins/webdav_backup/strings.dart';",
+    ),
+    Import(
+        "import-mauth-share-toast",
+        f"{AUTH}/lib/ui/share/code_share.dart",
+        "import 'package:ente_auth/utils/toast_util.dart';",
+    ),
+    Replace(
+        "share-link-off",
+        f"{AUTH}/lib/ui/share/code_share.dart",
+        "void showShareDialog(BuildContext context, Code code) {\n"
+        "  if (!code.type.canShareCodes) {\n    return;\n  }",
+        "void showShareDialog(BuildContext context, Code code) {\n"
+        "  if (!code.type.canShareCodes) {\n    return;\n  }\n"
+        "  if (kMauthLocalOnly) {\n"
+        "    showToast(context, MauthS.of(context).shareUnsupported);\n"
+        "    return;\n  }",
+    ),
+    # ---------------------------------------------------------------- html export
+    Regex(
+        "html-csp",
+        f"{AUTH}/lib/ui/settings/data/html_export.dart",
+        r"img-src data: https://email-assets\.ente\.com;",
+        "img-src data:;",
+    ),
+    Regex(
+        "html-footer-images",
+        f"{AUTH}/lib/ui/settings/data/html_export.dart",
+        r'<a href="https://[^"]*"[^>]*>\s*<img src="https://email-assets\.ente\.com/[^"]*"[^>]*/>\s*</a>',
+        "",
+    ),
+    Regex(
+        "html-footer-address",
+        f"{AUTH}/lib/ui/settings/data/html_export.dart",
+        r"Ente Technologies, Inc\.\s*\n\s*<br /> [^\n]*",
+        "MAuth",
+    ),
+]
+
+
+# ------------------------------------------------------------------- helpers
+
+
+def read(path: str) -> str:
+    with open(path, "r", encoding="utf-8", newline="") as handle:
+        return handle.read()
+
+
+def write(path: str, content: str) -> None:
+    with open(path, "w", encoding="utf-8", newline="") as handle:
+        handle.write(content)
+
+
+def import_anchor_index(lines: list[str]) -> int:
+    """Insert after the last ente_auth import so the block stays sorted."""
+    best = -1
+    for index, line in enumerate(lines):
+        if line.startswith("import ") and "ente_auth/" in line:
+            best = index
+        if line.startswith("import ") and line.endswith("'ente_auth.dart';"):
+            best = index
+    if best == -1:
+        for index, line in enumerate(lines):
+            if line.startswith("import "):
+                best = index
+    return best
+
+
+def apply_rule(root: str, rule, dry_run: bool) -> tuple[bool, str]:
+    """Returns (changed, status) where status is 'applied' | 'skipped' | 'drift'."""
+    path = os.path.join(root, rule.path)
+    if not os.path.exists(path):
+        return False, "drift:missing file"
+    content = read(path)
+
+    if isinstance(rule, Import):
+        if rule.line in content:
+            return False, "skipped"
+        lines = content.split("\n")
+        index = import_anchor_index(lines)
+        if index == -1:
+            return False, "drift:no import block"
+        lines.insert(index + 1, rule.line)
+        if not dry_run:
+            write(path, "\n".join(lines))
+        return True, "applied"
+
+    if isinstance(rule, Regex):
+        new_content, changes = re.subn(
+            rule.pattern, rule.replacement, content, flags=rule.flags
+        )
+        if changes == 0:
+            if not re.search(rule.pattern, content, flags=rule.flags):
+                return False, "skipped"
+            return False, "drift:pattern"
+        if not dry_run:
+            write(path, new_content)
+        return True, "applied"
+
+    assert isinstance(rule, Replace)
+    if rule.new in content:
+        return False, "skipped"
+    occurrences = content.count(rule.old)
+    if occurrences == 0:
+        return False, "drift:anchor missing"
+    if rule.count == 1 and occurrences > 1:
+        return False, f"drift:anchor ambiguous ({occurrences})"
+    new_content = content.replace(rule.old, rule.new, rule.count)
+    if not dry_run:
+        write(path, new_content)
+    return True, "applied"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", default=".")
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--diff", action="store_true")
+    args = parser.parse_args()
+
+    root = os.path.abspath(args.root)
+    if not os.path.isdir(os.path.join(root, AUTH)):
+        print(f"not a repo root: {root}")
+        return 2
+
+    if not (args.apply or args.verify or args.diff):
+        parser.print_help()
+        return 2
+
+    drift: list[str] = []
+    changed = 0
+    for rule in RULES:
+        before = None
+        path = os.path.join(root, rule.path)
+        if args.diff and os.path.exists(path):
+            before = read(path)
+        did_change, status = apply_rule(root, rule, dry_run=not args.apply)
+        if did_change:
+            changed += 1
+        if args.verify and did_change:
+            status = "drift:missing (run --apply)"
+        if status.startswith("drift"):
+            drift.append(f"{rule.rule_id}: {status} ({rule.path})")
+        if args.apply or args.verify:
+            flag = "ok" if status == "skipped" else status
+            print(f"[{flag:9}] {rule.rule_id:24} {rule.path}")
+        if args.diff and before is not None and did_change:
+            after = read(path)
+            sys.stdout.writelines(
+                difflib.unified_diff(
+                    before.splitlines(keepends=True),
+                    after.splitlines(keepends=True),
+                    fromfile=f"a/{rule.path}",
+                    tofile=f"b/{rule.path}",
+                )
+            )
+
+    if args.apply:
+        print(f"\n{changed} rule(s) applied")
+    if args.verify and drift:
+        print("\nDRIFT DETECTED:")
+        for line in drift:
+            print(f"  - {line}")
+        return 1
+    if args.verify:
+        print(f"\nall {len(RULES)} rules satisfied")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -103,7 +103,7 @@ Future<String> generateHtml(BuildContext context) async {
   <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; img-src data: https://email-assets.ente.com; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; img-src data:; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'" />
   <style>
   body {
     background-color: #f0f1f3;
@@ -286,22 +286,16 @@ Future<String> generateHtml(BuildContext context) async {
   <div class="footer" style="text-align: center; font-size: 12px; color:
     rgb(136, 136, 136)">
     <div>
-      <a href="https://ente.com" target="_blank"><img src="https://email-assets.ente.com/ente-2026-green.png" style="width: 100px;
-        padding: 24px" title="Ente" alt="Ente" /></a>
+      
     </div>
     <div>
-      <a href="https://fosstodon.org/@ente" target="_blank"><img src="https://email-assets.ente.com/mastodon-icon.png"
-          class="footer-icons" style="width: 24px; padding: 4px" title="Mastodon" alt="Mastodon" /></a>
-      <a href="https://twitter.com/enteio" target="_blank"><img src="https://email-assets.ente.com/twitter-icon.png"
-          class="footer-icons" style="width: 24px; padding: 4px" title="Twitter" alt="Twitter" /></a>
-      <a href="https://ente.com/discord" target="_blank"><img src="https://email-assets.ente.com/discord-icon.png"
-          class="footer-icons" style="width: 24px; padding: 4px" title="Discord" alt="Discord" /></a>
-      <a href="https://github.com/ente" target="_blank"><img src="https://email-assets.ente.com/github-icon.png"
-          class="footer-icons" style="width: 24px; padding: 4px" title="GitHub" alt="GitHub" /></a>
+      
+      
+      
+      
     </div>
     <p>
-      Ente Technologies, Inc.
-      <br /> 1111B S Governors Ave 6032 Dover, DE 19904
+      MAuth
     </p>
     <br />
   </div>

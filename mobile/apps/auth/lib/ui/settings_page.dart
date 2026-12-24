@@ -20,6 +20,7 @@ import 'package:ente_auth/ui/settings/security_settings_page.dart';
 import 'package:ente_auth/ui/settings/support_settings_page.dart';
 import 'package:ente_auth/ui/settings/theme_settings_page.dart';
 import 'package:ente_auth/utils/dialog_util.dart';
+import 'package:ente_auth/plugins/mauth_plugin.dart';
 import 'package:ente_components/ente_components.dart';
 import 'package:ente_components/hugeicons.dart';
 import 'package:ente_lock_screen/local_authentication_service.dart';
@@ -65,7 +66,7 @@ class SettingsPage extends StatelessWidget {
   }) {
     final l10n = context.strings;
     final contents = <Widget>[];
-    if (userDetails != null) {
+    if (userDetails != null && !kMauthLocalOnly) {
       contents.add(
         SettingsItem(
           title: l10n.account,
@@ -76,7 +77,7 @@ class SettingsPage extends StatelessWidget {
         ),
       );
       contents.add(const SizedBox(height: Spacing.sm));
-    } else {
+    } else if (!kMauthLocalOnly) {
       contents.add(
         BannerComponent(
           title: l10n.signInToBackup,
@@ -135,10 +136,12 @@ class SettingsPage extends StatelessWidget {
         onTap: () => pushAuthSettingsPage(context, const GeneralSettingsPage()),
       ),
       const SizedBox(height: Spacing.sm),
-      AppEngagementSection(reviewUrl: ReviewService.url),
+      if (!kMauthLocalOnly)
+        AppEngagementSection(reviewUrl: ReviewService.url),
       const SizedBox(height: Spacing.sm),
-      SettingsItem(
-        title: l10n.support,
+      if (!kMauthLocalOnly)
+        SettingsItem(
+          title: l10n.support,
         icon: HugeIcons.strokeRoundedHelpCircle,
         semanticsIdentifier: 'auth_settings_support',
         onTap: () => pushAuthSettingsPage(context, const SupportSettingsPage()),
@@ -152,7 +155,7 @@ class SettingsPage extends StatelessWidget {
       ),
     ]);
 
-    if (userDetails != null) {
+    if (userDetails != null && !kMauthLocalOnly) {
       contents.addAll([
         const SizedBox(height: Spacing.sm),
         SettingsItem(
@@ -166,8 +169,9 @@ class SettingsPage extends StatelessWidget {
     }
 
     contents.addAll([
-      const MoreFromEnteFooter(currentApp: ComponentApp.auth),
-      const DeveloperSettingsWidget(),
+      if (!kMauthLocalOnly)
+        const MoreFromEnteFooter(currentApp: ComponentApp.auth),
+      if (!kMauthLocalOnly) const DeveloperSettingsWidget(),
       NotificationBannerWidget(userDetails: userDetails),
       const SizedBox(height: 60),
     ]);

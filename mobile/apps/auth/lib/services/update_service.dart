@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:ente_auth/core/constants.dart';
 import 'package:ente_auth/services/notification_service.dart';
+import 'package:ente_auth/plugins/mauth_plugin.dart';
 import 'package:ente_network/network.dart';
 import 'package:ente_pure_utils/ente_pure_utils.dart';
 import 'package:flutter/services.dart' show appFlavor;
@@ -28,6 +29,9 @@ class UpdateService {
   }
 
   Future<bool> shouldUpdate() async {
+    if (kMauthLocalOnly) {
+      return false;
+    }
     _latestVersion = null;
     if (!supportsInAppUpdates()) {
       return false;

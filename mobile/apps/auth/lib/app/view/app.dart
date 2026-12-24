@@ -11,6 +11,7 @@ import 'package:ente_auth/services/update_service.dart';
 import 'package:ente_auth/services/window_listener_service.dart';
 import 'package:ente_auth/ui/home_page.dart';
 import 'package:ente_auth/ui/settings/app_update_sheet.dart';
+import 'package:ente_auth/plugins/mauth_plugin.dart';
 import 'package:ente_events/event_bus.dart';
 import 'package:ente_events/models/signed_in_event.dart';
 import 'package:ente_events/models/signed_out_event.dart';
@@ -142,6 +143,12 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       "/": (context) {
         final config = Configuration.instance;
         if (config.hasConfiguredAccount()) {
+          return const HomePage();
+        }
+        // MAuth: local-only builds always start in offline mode.
+        if (kMauthLocalOnly &&
+            config.hasOptedForOfflineMode() &&
+            config.getOfflineSecretKey() != null) {
           return const HomePage();
         }
         final hasOfflineAccount = config.hasOptedForOfflineMode();

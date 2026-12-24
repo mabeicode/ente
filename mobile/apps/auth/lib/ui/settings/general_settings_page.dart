@@ -14,6 +14,7 @@ import 'package:ente_auth/ui/settings/language_picker.dart';
 import 'package:ente_auth/ui/settings/watch_settings_page.dart';
 import 'package:ente_auth/utils/dialog_util.dart';
 import 'package:ente_auth/utils/toast_util.dart';
+import 'package:ente_auth/plugins/mauth_plugin.dart';
 import 'package:ente_components/ente_components.dart';
 import 'package:ente_components/hugeicons.dart';
 import 'package:ente_events/event_bus.dart';
@@ -75,8 +76,9 @@ class GeneralSettingsPage extends StatelessWidget {
                 !PreferenceService.instance.shouldShowLargeIcons(),
               ),
             ),
-            _toggleItem(
-              title: pendingTranslation('Use website icons'),
+            if (!kMauthLocalOnly)
+              _toggleItem(
+                title: pendingTranslation('Use website icons'),
               value: PreferenceService.instance.shouldFetchRemoteIcons,
               onChanged: () async {
                 final enabling = !PreferenceService.instance

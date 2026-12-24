@@ -1,0 +1,110 @@
+name: mauth-sync-upstream
+
+# 手动触发：把上游 ente/ente 合进来，然后用锚点脚本把 MAuth 改动重贴一遍。
+# 冲突只允许发生在 MAuth 自己改过的那几个文件上（那些文件直接取上游版本，
+# 补丁再贴回去）；其他文件真冲突就失败停下，不推送，仓库保持同步前状态。
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Upstream ref to merge"
+        required: false
+        default: "main"
+      dry_run:
+        description: "Only check, do not push"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mauth-sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Files that MAuth edits on purpose. On conflict we take upstream's copy
+      # and let mauth/mauth_edits.py re-apply our changes.
+      MAUTH_OWNED: >-
+        mobile/apps/auth/lib/main.dart
+        mobile/apps/auth/lib/app/view/app.dart
+        mobile/apps/auth/lib/ui/settings_page.dart
+        mobile/apps/auth/lib/ui/settings/search/settings_search_registry.dart
+        mobile/apps/auth/lib/ui/settings/data/data_settings_page.dart
+        mobile/apps/auth/lib/ui/settings/data/html_export.dart
+        mobile/apps/auth/lib/ui/settings/general_settings_page.dart
+        mobile/apps/auth/lib/services/update_service.dart
+        mobile/apps/auth/lib/services/remote_icon_service.dart
+        mobile/apps/auth/lib/services/preference_service.dart
+        mobile/apps/auth/lib/ui/share/code_share.dart
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure git
+        run: |
+          git config user.name "mauth-sync"
+          git config user.email "mauth-sync@users.noreply.github.com"
+
+      - name: Fetch upstream
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/ente/ente.git || true
+          git fetch upstream "${{ inputs.upstream_ref }}"
+
+      - name: Merge upstream
+        id: merge
+        run: |
+          set -euo pipefail
+          if git merge --no-edit "upstream/${{ inputs.upstream_ref }}"; then
+            echo "conflict=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "conflict=true" >> "$GITHUB_OUTPUT"
+          echo "merge conflicted; checking whether only MAuth-owned files are involved"
+          conflicted=$(git diff --name-only --diff-filter=U)
+          echo "$conflicted"
+          for f in $conflicted; do
+            if ! echo "$MAUTH_OWNED" | tr -s ' \n' '\n\n' | grep -qx "$f"; then
+              echo "::error::conflict outside MAuth-owned files: $f"
+              exit 1
+            fi
+          done
+          for f in $conflicted; do
+            git checkout --theirs -- "$f"
+            git add "$f"
+          done
+          git commit --no-edit -m "merge upstream (MAuth files taken from upstream)"
+
+      - name: Re-apply MAuth patches
+        run: |
+          set -euo pipefail
+          python3 mauth/mauth_edits.py --apply
+          python3 mauth/mauth_edits.py --verify
+
+      - name: Check for resulting changes
+        id: changes
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff --stat
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit and push
+        if: steps.changes.outputs.changed == 'true' && inputs.dry_run == false
+        run: |
+          set -euo pipefail
+          git commit -am "mauth: re-apply patches after upstream sync"
+          git push origin HEAD:main

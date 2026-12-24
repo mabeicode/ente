@@ -4,6 +4,7 @@ import 'package:ente_auth/core/configuration.dart';
 import 'package:ente_auth/services/preference_service.dart';
 import 'package:ente_auth/src/rust/api/icons_api.dart' as icons_api;
 import 'package:ente_auth/ui/utils/website_icon_fit.dart';
+import 'package:ente_auth/plugins/mauth_plugin.dart';
 import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
@@ -31,6 +32,7 @@ class RemoteIconService {
 
   Future<void> open() async {
     if (_cache != null) return;
+    if (kMauthLocalOnly) return;
     try {
       final key = await Configuration.instance.getOrCreateRemoteIconCacheKey();
       final dir = await _cacheDirectory();

@@ -9,6 +9,8 @@ import 'package:ente_auth/ui/settings/data/export_widget.dart';
 import 'package:ente_auth/ui/settings/data/import_page.dart';
 import 'package:ente_auth/ui/settings/data/local_backup_settings_page.dart';
 import 'package:ente_auth/utils/dialog_util.dart';
+import 'package:ente_auth/plugins/webdav_backup/strings.dart';
+import 'package:ente_auth/plugins/webdav_backup/webdav_backup_page.dart';
 import 'package:ente_components/ente_components.dart';
 import 'package:ente_components/hugeicons.dart';
 import 'package:ente_strings/ente_strings.dart';
@@ -51,6 +53,15 @@ class DataSettingsPage extends StatelessWidget {
                 pushAuthSettingsPage(context, const LocalBackupSettingsPage()),
           ),
         ],
+        const SizedBox(height: Spacing.sm),
+        SettingsItem(
+          title: MauthS.of(context).title,
+          subtitle: MauthS.of(context).subtitle,
+          subtitleMaxLines: 2,
+          icon: HugeIcons.strokeRoundedCloudUpload,
+          onTap: () =>
+              pushAuthSettingsPage(context, const WebDavBackupPage()),
+        ),
       ],
     );
   }

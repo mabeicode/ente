@@ -33,6 +33,7 @@ import 'package:ente_auth/utils/debug_build_flags.dart';
 import 'package:ente_auth/utils/directory_utils.dart' as auth_dir_utils;
 import 'package:ente_auth/utils/gallery_import_util.dart';
 import 'package:ente_auth/utils/window_protocol_handler.dart';
+import 'package:ente_auth/plugins/mauth_plugin.dart';
 import 'package:ente_components/ente_components.dart' as components;
 import 'package:ente_crypto_api/ente_crypto_api.dart';
 import 'package:ente_crypto_dart_adapter/ente_crypto_dart_adapter.dart';
@@ -211,7 +212,7 @@ Future _runWithLogs(Function() function, {String prefix = ""}) async {
       body: function,
       logDirPath: dir,
       maxLogFiles: 5,
-      sentryDsn: sentryDSN,
+      sentryDsn: kMauthLocalOnly ? null : sentryDSN,
       enableInDebugMode: true,
       prefix: prefix,
     ),
@@ -239,6 +240,7 @@ List<Future<void> Function()> _initSteps() => [
   () => Configuration.instance.init([AuthenticatorDB.instance]),
   () => cleanupPickedImagesOnStartup(logger: _logger),
   () => Network.instance.init(Configuration.instance),
+  () => mauthBootstrap(),
   () => UserService.instance.init(
     Configuration.instance,
     const HomePage(),
