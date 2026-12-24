@@ -89,6 +89,12 @@ jobs:
         working-directory: rust
         run: cargo codegen frb auth
 
+      # Early signal only: prints Dart errors long before Gradle/NDK finish.
+      - name: Analyze Dart (non blocking)
+        continue-on-error: true
+        working-directory: mobile/apps/auth
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
+
       - name: Setup signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.ENTE_KEYSTORE }}
