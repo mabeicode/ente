@@ -11,7 +11,6 @@ import 'package:ente_auth/utils/toast_util.dart';
 import 'package:ente_components/ente_components.dart';
 import 'package:ente_ui/components/buttons/button_widget.dart';
 import 'package:ente_ui/components/buttons/models/button_result.dart';
-import 'package:ente_ui/components/buttons/models/button_type.dart';
 import 'package:material_ui/material_ui.dart';
 
 class WebDavBackupPage extends StatefulWidget {
