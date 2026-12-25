@@ -24,10 +24,12 @@ class WebDavBackupService {
     );
   }
 
+  /// One real read-write round trip. Both the "Test connection" row and the
+  /// pre-flight check before a backup use this, so there is only ever one
+  /// definition of "this server works".
   Future<void> testConnection() async {
     final WebDavClient client = await _client();
-    await client.test();
-    await client.ensureDirectory();
+    await client.probe();
   }
 
   Future<String> upload(BackupPayload payload) async {

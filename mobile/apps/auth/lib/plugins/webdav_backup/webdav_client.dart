@@ -14,6 +14,9 @@ class WebDavException implements Exception {
   /// `PUT` answered 2xx, yet no such file is on the server afterwards.
   static const String uploadNotStored = 'upload-not-stored';
 
+  /// The folder is readable but the probe file could not be written into it.
+  static const String probeWriteFailed = 'probe-write-failed';
+
   final String message;
   final int? statusCode;
 
@@ -29,7 +32,7 @@ class WebDavEntry {
   final DateTime? modified;
 }
 
-/// Minimal WebDAV client: OPTIONS / PROPFIND / MKCOL / PUT / DELETE.
+/// Minimal WebDAV client: PROPFIND / MKCOL / PUT / DELETE.
 ///
 /// It owns its `Dio` instance on purpose. The shared instances carry
 /// `X-Client-Package` style headers and the local-only egress guard, neither
@@ -115,44 +118,39 @@ class WebDavClient {
       '<d:resourcetype/><d:getcontentlength/><d:getlastmodified/>'
       '</d:prop></d:propfind>';
 
-  Future<void> test() async {
-    final Response<dynamic> optionsResponse = await _run(
-      () => _dio.requestUri(
-        Uri.parse(_baseUrl),
-        options: Options(
-          method: 'OPTIONS',
-          headers: _authHeaders,
-          responseType: ResponseType.plain,
-        ),
-      ),
-    );
-    final int code = optionsResponse.statusCode ?? 0;
-    if (code == 200 || code == 204 || code == 207) {
+  /// Fixed name so a leftover copy can never pile up: the next probe
+  /// overwrites it, and the files page filters it out.
+  static const String _probeName = 'mauth-probe.txt';
+  static const String _probePrefix = 'mauth-probe.';
+  static const String _probeBody = 'mauth webdav probe';
+
+  /// One real read *and* write check — the only "can I use this?" verdict.
+  ///
+  /// Builds the folder, writes an 18-byte probe file, waits for it to show up
+  /// in the file-level PROPFIND, then deletes it. `OPTIONS` and `MKCOL` alone
+  /// are not enough: plain web pages answer them too, and neither proves the
+  /// account may write (see issues §28).
+  Future<void> probe() async {
+    await ensureDirectory();
+    try {
+      await put(_probeName, _probeBody, 'text/plain');
+    } on WebDavException catch (e) {
+      final int? code = e.statusCode;
+      if (code == 403 || code == 405 || code == 507) {
+        throw WebDavException(
+          WebDavException.probeWriteFailed,
+          statusCode: code,
+        );
+      }
+      rethrow;
+    }
+    try {
+      await delete(_probeName);
+    } on WebDavException {
+      // Leaving one 18-byte file behind is harmless: the name is fixed, so the
+      // next probe overwrites it, and [list] hides it from the files page.
       return;
     }
-    if (code == 405 || code == 501) {
-      final Response<dynamic> propfindResponse = await _run(
-        () => _dio.requestUri(
-          Uri.parse(_dirUrl),
-          data: _propfindBody,
-          options: Options(
-            method: 'PROPFIND',
-            responseType: ResponseType.plain,
-            headers: <String, String>{
-              ..._authHeaders,
-              'Depth': '0',
-              'Content-Type': 'application/xml; charset=utf-8',
-            },
-          ),
-        ),
-      );
-      final int propfindCode = propfindResponse.statusCode ?? 0;
-      if (propfindCode == 200 || propfindCode == 207) {
-        return;
-      }
-      throw WebDavException('PROPFIND failed', statusCode: propfindCode);
-    }
-    throw WebDavException('OPTIONS failed', statusCode: code);
   }
 
   /// Creates the target folder one level at a time; `405` means "already
@@ -214,23 +212,75 @@ class WebDavClient {
     if (code != 200 && code != 201 && code != 204) {
       throw WebDavException('PUT failed', statusCode: code);
     }
-    // A 2xx only proves "some server answered". Look the file up in the
-    // directory listing (the files page's own request) and require it to be
-    // there with the bytes we sent: otherwise a wrong address turns into a
-    // silent "backup done" while nothing was stored.
-    if (!await _listed(name, length)) {
+    // A 2xx only proves "some server answered". Ask the server for that one
+    // file and require it to be there with the bytes we sent: otherwise a
+    // wrong address turns into a silent "backup done" while nothing was
+    // stored. One file-level PROPFIND instead of a whole directory listing
+    // keeps this cheap once the folder has hundreds of backups.
+    if (!await _exists(name, length)) {
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      if (!await _listed(name, length)) {
+      if (!await _exists(name, length)) {
         throw const WebDavException(WebDavException.uploadNotStored);
       }
     }
     return length;
   }
 
+  /// True when [name] is really on the server with [length] bytes.
+  ///
+  /// `Depth: 0` PROPFIND aimed at the file itself: `404` is a clean "no",
+  /// `403/405/501` means the server refuses file-level PROPFIND (fall back to
+  /// the directory listing), and anything that is not a DAV body — a `200`
+  /// HTML page, say — counts as "not stored".
+  Future<bool> _exists(String name, int length) async {
+    final Response<dynamic> response = await _run(
+      () => _dio.requestUri(
+        Uri.parse(fileUrl(name)),
+        data: _propfindBody,
+        options: Options(
+          method: 'PROPFIND',
+          responseType: ResponseType.plain,
+          headers: <String, String>{
+            ..._authHeaders,
+            'Depth': '0',
+            'Content-Type': 'application/xml; charset=utf-8',
+          },
+        ),
+      ),
+    );
+    final int code = response.statusCode ?? 0;
+    if (code == 404) {
+      return false;
+    }
+    if (code == 403 || code == 405 || code == 501) {
+      return _listed(name, length);
+    }
+    if (code != 200 && code != 207) {
+      return false;
+    }
+    final String body = response.data?.toString() ?? '';
+    if (!_looksLikeDav(body)) {
+      return false;
+    }
+    final int? size = int.tryParse(_tagText(body, 'getcontentlength').trim());
+    return size == null || size == length;
+  }
+
+  /// A real WebDAV answer always names the format; a web page never does.
+  ///
+  /// This is the check r7 was missing: `200` plus zero parsed entries used to
+  /// pass as "empty folder", which is exactly what an HTML page looks like.
+  static bool _looksLikeDav(String body) {
+    final String lower = body.toLowerCase();
+    return lower.contains('<d:response') ||
+        lower.contains('<response') ||
+        lower.contains(':multistatus');
+  }
+
   /// True when [list] shows [name] (and, if the server reports a size, that
   /// the size is what we just wrote).
   Future<bool> _listed(String name, int length) async {
-    final List<WebDavEntry> entries = await list();
+    final List<WebDavEntry> entries = await list(includeProbe: true);
     for (final WebDavEntry entry in entries) {
       if (entry.name == name) {
         final int? size = entry.size;
@@ -240,7 +290,9 @@ class WebDavClient {
     return false;
   }
 
-  Future<List<WebDavEntry>> list() async {
+  /// [includeProbe] is only true for internal verification: the files page
+  /// must never show the probe file.
+  Future<List<WebDavEntry>> list({bool includeProbe = false}) async {
     final Response<dynamic> response = await _run(
       () => _dio.requestUri(
         Uri.parse(_dirUrl),
@@ -261,6 +313,12 @@ class WebDavClient {
       throw WebDavException('PROPFIND failed', statusCode: code);
     }
     final String body = response.data?.toString() ?? '';
+    // Status code first, format second. An empty folder still answers with one
+    // response block for the folder itself, so this cannot reject a legit
+    // empty folder — it only rejects "200 with an HTML page".
+    if (!_looksLikeDav(body)) {
+      throw const WebDavException(WebDavException.notCollection);
+    }
     final String selfPath = Uri.parse(_dirUrl).path;
     final List<WebDavEntry> entries = <WebDavEntry>[];
 
@@ -316,6 +374,11 @@ class WebDavClient {
       }
       return b.name.compareTo(a.name);
     });
+    if (!includeProbe) {
+      entries.removeWhere(
+        (WebDavEntry entry) => entry.name.startsWith(_probePrefix),
+      );
+    }
     return entries;
   }
 

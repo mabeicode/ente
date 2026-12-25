@@ -140,7 +140,7 @@ MUST_HAVE: list[tuple[str, str, str, str]] = [
     ),
     (
         "version-item-no-network",
-        "the version row is a plain label: no tap, no chevron",
+        "the version row keeps the About icon but stays a label: no tap, no chevron",
         f"{AUTH}/lib/plugins/mauth_version_item.dart",
         r"showChevron:\s*false",
     ),

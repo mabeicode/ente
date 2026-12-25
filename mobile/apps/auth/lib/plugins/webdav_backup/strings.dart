@@ -40,7 +40,14 @@ class MauthS {
   String get cancel => pick('取消', 'Cancel');
   String get delete => pick('删除', 'Delete');
   String get restore => pick('恢复', 'Restore');
-  String get connected => pick('连接成功', 'Connected');
+  String get connectedWritable => pick(
+        '连接成功，已验证可读写',
+        'Connected — read and write verified',
+      );
+  String get checkingConnection => pick(
+        '正在检查连接…',
+        'Checking the connection…',
+      );
   String get connectionFailed => pick('连接失败', 'Connection failed');
   String get backupFailed => pick('备份失败', 'Backup failed');
   String backupDone(String name) => pick('已上传 $name', 'Uploaded $name');
@@ -143,6 +150,9 @@ class MauthS {
       if (error.message == WebDavException.uploadNotStored) {
         return uploadNotStored;
       }
+      if (error.message == WebDavException.probeWriteFailed) {
+        return probeWriteFailed;
+      }
       final int? statusCode = error.statusCode;
       if (statusCode != null) {
         return httpError(statusCode);
@@ -161,6 +171,12 @@ class MauthS {
         '服务器上没有出现这份文件，上传没有生效。请检查服务器地址与目录名',
         'The file never appeared on the server, so nothing was uploaded. '
             'Check the URL and folder',
+      );
+
+  String get probeWriteFailed => pick(
+        '能读到这个目录，但写不进去。请检查账号的写权限与目录名',
+        'The folder is readable but not writable. '
+            'Check the account\'s write permission and the folder name',
       );
 
   String fileSize(int bytes) {

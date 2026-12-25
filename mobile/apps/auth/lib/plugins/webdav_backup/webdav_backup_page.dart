@@ -34,6 +34,7 @@ class _WebDavBackupPageState extends State<WebDavBackupPage> {
   bool _loaded = false;
   bool _testing = false;
   bool _backingUp = false;
+  bool _probing = false;
 
   @override
   void initState() {
@@ -91,7 +92,7 @@ class _WebDavBackupPageState extends State<WebDavBackupPage> {
       if (!mounted) {
         return;
       }
-      showToast(context, s.connected);
+      showToast(context, s.connectedWritable);
     } catch (e) {
       if (!mounted) {
         return;
@@ -112,6 +113,10 @@ class _WebDavBackupPageState extends State<WebDavBackupPage> {
   /// Reuses the whole upstream export flow (format sheet, password, then the
   /// biometric prompt) and only takes over after the face check: the queued
   /// sink receives the exact bytes upstream would have shared.
+  ///
+  /// The read-write probe runs *before* the queue, so a wrong address or a
+  /// read-only account fails here — no format sheet, no password, no face
+  /// check, nothing half-done.
   Future<void> _beginBackup() async {
     final MauthS s = MauthS.of(context);
     if (!_config.isConfigured) {
@@ -121,7 +126,31 @@ class _WebDavBackupPageState extends State<WebDavBackupPage> {
     if (_backingUp) {
       return;
     }
-    setState(() => _backingUp = true);
+    setState(() {
+      _backingUp = true;
+      _probing = true;
+    });
+    try {
+      await WebDavBackupService.instance.testConnection();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _backingUp = false;
+          _probing = false;
+        });
+        await showErrorDialog(
+          context,
+          s.connectionFailed,
+          s.describeError(e),
+          showContactSupport: false,
+        );
+      }
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() => _probing = false);
     MauthExportSink.queue(const WebDavExportSink());
     try {
       await handleExportClick(context);
@@ -216,7 +245,7 @@ class _WebDavBackupPageState extends State<WebDavBackupPage> {
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
         child: ButtonComponent(
-          label: s.backup,
+          label: _probing ? s.checkingConnection : s.backup,
           isDisabled: _backingUp,
           shouldShowSuccessState: false,
           onTap: _beginBackup,
