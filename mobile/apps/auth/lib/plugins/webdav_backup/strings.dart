@@ -137,6 +137,12 @@ class MauthS {
   /// HTTP status first, raw message only when the server never answered.
   String describeError(Object error) {
     if (error is WebDavException) {
+      if (error.message == WebDavException.notCollection) {
+        return notWebDavFolder;
+      }
+      if (error.message == WebDavException.uploadNotStored) {
+        return uploadNotStored;
+      }
       final int? statusCode = error.statusCode;
       if (statusCode != null) {
         return httpError(statusCode);
@@ -145,6 +151,17 @@ class MauthS {
     }
     return error.toString();
   }
+
+  String get notWebDavFolder => pick(
+        '这个地址不是可读写的 WebDAV 目录，请检查服务器地址与目录名',
+        'That address is not a writable WebDAV folder. Check the URL and folder',
+      );
+
+  String get uploadNotStored => pick(
+        '服务器上没有出现这份文件，上传没有生效。请检查服务器地址与目录名',
+        'The file never appeared on the server, so nothing was uploaded. '
+            'Check the URL and folder',
+      );
 
   String fileSize(int bytes) {
     if (bytes < 1024) {

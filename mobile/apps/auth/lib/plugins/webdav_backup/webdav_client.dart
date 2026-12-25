@@ -8,6 +8,12 @@ import 'package:native_dio_adapter/native_dio_adapter.dart';
 class WebDavException implements Exception {
   const WebDavException(this.message, {this.statusCode});
 
+  /// The URL answered, but it is not a WebDAV folder we can read.
+  static const String notCollection = 'not-a-webdav-folder';
+
+  /// `PUT` answered 2xx, yet no such file is on the server afterwards.
+  static const String uploadNotStored = 'upload-not-stored';
+
   final String message;
   final int? statusCode;
 
@@ -151,6 +157,10 @@ class WebDavClient {
 
   /// Creates the target folder one level at a time; `405` means "already
   /// there" and is treated as success.
+  ///
+  /// `405` is also exactly what a plain web page answers, so the folder is
+  /// confirmed by listing it afterwards: MKCOL alone cannot tell "my folder is
+  /// already there" from "this URL is not WebDAV at all".
   Future<void> ensureDirectory() async {
     final StringBuffer buffer = StringBuffer(_baseUrl);
     for (final String segment in _segments) {
@@ -168,9 +178,28 @@ class WebDavClient {
       }
       throw WebDavException('MKCOL failed', statusCode: code);
     }
+    await _requireCollection();
+  }
+
+  /// Proves the configured directory really is a readable WebDAV collection.
+  ///
+  /// Implemented on top of [list] on purpose: that is the exact request the
+  /// files page already performs against the user's server, so the check can
+  /// only fail where the files page would fail too.
+  Future<void> _requireCollection() async {
+    try {
+      await list();
+    } on WebDavException catch (e) {
+      final int? code = e.statusCode;
+      if (code == null || code == 401 || code == 403) {
+        rethrow;
+      }
+      throw const WebDavException(WebDavException.notCollection);
+    }
   }
 
   Future<int> put(String name, String content, String contentType) async {
+    final int length = utf8.encode(content).length;
     final Response<dynamic> response = await _run(
       () => _dio.putUri(
         Uri.parse(fileUrl(name)),
@@ -182,10 +211,33 @@ class WebDavClient {
       ),
     );
     final int code = response.statusCode ?? 0;
-    if (code == 200 || code == 201 || code == 204) {
-      return utf8.encode(content).length;
+    if (code != 200 && code != 201 && code != 204) {
+      throw WebDavException('PUT failed', statusCode: code);
     }
-    throw WebDavException('PUT failed', statusCode: code);
+    // A 2xx only proves "some server answered". Look the file up in the
+    // directory listing (the files page's own request) and require it to be
+    // there with the bytes we sent: otherwise a wrong address turns into a
+    // silent "backup done" while nothing was stored.
+    if (!await _listed(name, length)) {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (!await _listed(name, length)) {
+        throw const WebDavException(WebDavException.uploadNotStored);
+      }
+    }
+    return length;
+  }
+
+  /// True when [list] shows [name] (and, if the server reports a size, that
+  /// the size is what we just wrote).
+  Future<bool> _listed(String name, int length) async {
+    final List<WebDavEntry> entries = await list();
+    for (final WebDavEntry entry in entries) {
+      if (entry.name == name) {
+        final int? size = entry.size;
+        return size == null || size == length;
+      }
+    }
+    return false;
   }
 
   Future<List<WebDavEntry>> list() async {
